@@ -1,0 +1,9 @@
+.env*
+.git
+.openai
+node_modules
+dist
+outputs
+work
+coverage
+*.tsbuildinfo
