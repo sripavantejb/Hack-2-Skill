@@ -1,19 +1,29 @@
+import { z } from 'zod';
 import { recoveryView } from '../domain/recovery';
 import type { PrivateEvidence } from '../domain/recovery';
-import { caseSummarySchema } from '../domain/schemas';
+import { caseSummarySchema, itineraryStopSchema } from '../domain/schemas';
 import type { CaseSummary, FoundReportInput, LostReportInput } from '../domain/types';
-import { snapshotSchema } from './caseSnapshot';
+import { precinctSchema, snapshotSchema } from './caseSnapshot';
+import { getCurrentIdToken } from './firebaseClient';
 import { encodeEvidence } from './imageEvidence';
 import type { Repository, RepositorySnapshot } from './repository';
 import { ReportSubmissionError } from './reportSubmissionError';
 
 const endpoint = '/api/cases';
 
+async function authHeaders(extra?: HeadersInit): Promise<Headers> {
+  const headers = new Headers(extra);
+  const token = await getCurrentIdToken();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  return headers;
+}
+
 async function caseFetch(options: RequestInit, timeout: number, path = endpoint): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
-    return await fetch(path, { ...options, signal: controller.signal });
+    const headers = await authHeaders(options.headers);
+    return await fetch(path, { ...options, headers, signal: controller.signal });
   } finally {
     clearTimeout(timer);
   }
@@ -29,6 +39,9 @@ export async function discoverServerRepository(required = false): Promise<Reposi
     return null;
   }
   if (!required && (response.status === 404 || !response.headers.get('content-type')?.includes('application/json'))) return null;
+  if (response.status === 401) {
+    return connect({ cases: [], matches: {}, events: [], alerts: [], matchCount: 0, webSearchEnabled: false });
+  }
   if (!response.ok) throw new ReportSubmissionError('The case service is temporarily unavailable.');
   const initial = snapshotSchema.safeParse(await response.json());
   if (!initial.success) throw new ReportSubmissionError('The case service sent an invalid snapshot.');
@@ -47,6 +60,7 @@ function connect(initial: RepositorySnapshot & { webSearchEnabled?: boolean }): 
   async function refresh(): Promise<void> {
     const version = generation;
     const response = await caseFetch({ cache: 'no-store' }, 5000);
+    if (response.status === 401) return;
     if (!response.ok) throw new Error('Case updates are unavailable.');
     const next = snapshotSchema.parse(await response.json());
     if (version !== generation) return;
@@ -79,6 +93,7 @@ function connect(initial: RepositorySnapshot & { webSearchEnabled?: boolean }): 
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...draft, photo, privateEvidence }),
     }, 15_000);
     if (!response.ok) {
+      if (response.status === 401) throw new ReportSubmissionError('Sign in with Google before filing a report.');
       if (response.status === 413) throw new ReportSubmissionError('The report photo is too large.');
       if (response.status === 422) {
         const body: unknown = await response.json();
@@ -127,6 +142,29 @@ function connect(initial: RepositorySnapshot & { webSearchEnabled?: boolean }): 
         try { await refresh(); } catch { poll(); }
       }
       return result;
+    },
+    parseItinerary: async (notes) => {
+      const response = await caseFetch({
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes }),
+      }, 10_000, '/api/itinerary');
+      if (!response.ok) throw new ReportSubmissionError('Could not parse campus stops.');
+      const body = z.object({ stops: z.array(itineraryStopSchema) }).parse(await response.json());
+      return body.stops;
+    },
+    fetchPrecinct: async (testAdmin) => {
+      const response = await caseFetch({
+        headers: {
+          Accept: 'application/json',
+          ...(testAdmin ? { 'x-test-admin': 'true' } : {}),
+        },
+        cache: 'no-store',
+      }, 10_000, '/api/precinct');
+      if (!response.ok) {
+        throw new ReportSubmissionError(response.status === 403 || response.status === 401
+          ? 'Admin privileges (`admin` custom claim) are required to access Precinct operations.'
+          : 'Precinct data is unavailable.');
+      }
+      return precinctSchema.parse(await response.json());
     },
   };
 }

@@ -1,8 +1,9 @@
-import { ArrowLeft, CheckCircle2, Clipboard, KeyRound, LockKeyhole, MapPin, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Award, CheckCircle2, Clipboard, KeyRound, LockKeyhole, MapPin, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactElement } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { campusDate, caseLabel } from '../components/caseFormat';
+import { QrCode } from '../components/QrCode';
 import { recoveryAction } from '../domain/recovery';
 import type { RecoveryAction, RecoveryView } from '../domain/recovery';
 import { useCases, useRepository } from '../hooks/useCases';
@@ -103,6 +104,7 @@ export function Recovery(): ReactElement {
           <button type="button" className="button button-primary" disabled={busy}
             onClick={() => void submit({ action: 'issue', lostId, foundId })}><KeyRound size={16} aria-hidden="true" />{view.code ? 'Issue a fresh code' : 'Get pickup code'}</button>
           {view.code && <>
+            <QrCode value={view.code} />
             <output aria-label="Pickup code">{view.code}</output>
             {view.expiresAt && <small>Expires {campusDate(view.expiresAt)}</small>}
             <button className="button button-neutral" type="button" onClick={() => {
@@ -118,6 +120,7 @@ export function Recovery(): ReactElement {
         </form>}
       </>}
       {view.status === 'complete' && <><h2><CheckCircle2 size={20} aria-hidden="true" />Pickup confirmed</h2>
+        {view.badge && <p className="badge-samaritan" role="status"><Award size={18} aria-hidden="true" />{view.badge} badge awarded for completing this return!</p>}
         <p>Both case files are marked recovered.</p><Link className="button button-primary" to={`/cases/${backId}`}>View recovered case</Link></>}
     </div> : !error && <p role="status">Loading recovery…</p>}
     {message && <p className="recovery-message" role="status">{message}</p>}

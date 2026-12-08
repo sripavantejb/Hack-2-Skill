@@ -41,7 +41,7 @@ export function parseReportDetails(form: FormData): Result<Details> {
   const photo = file instanceof File && file.name ? file : undefined;
   if (!details.success) return failure(details.error);
   if (photo && !imageInputSchema.safeParse(photo).success) {
-    return { success: false, errors: { photo: 'Choose a JPEG, PNG or WebP photo up to 8 MB.' } };
+    return { success: false, errors: { photo: 'Choose a JPEG, PNG or WebP photo up to 5 MB.' } };
   }
   return { success: true, value: { ...details.data, photo } };
 }

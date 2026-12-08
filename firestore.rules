@@ -1,0 +1,528 @@
+rules_version = '2';
+
+// =============================================================================
+// Assumed Data Model (Sherlost: Lost & Found Platform)
+// =============================================================================
+//
+// Collection: users/{uid}
+// Document ID: Firebase Auth UID (string)
+// Fields:
+//   - uid: string (required, immutable, must equal {uid}) - Owner Auth UID
+//   - email: string (required, valid email, 5..254 chars) - User email (PII)
+//   - displayName: string (required, 1..80 chars) - User display name
+//   - role: string (required, 'user' | 'admin', immutable for non-admins)
+//   - photoUrl: string (optional, valid http/https URL, 8..500 chars)
+//   - createdAt: int (epoch ms) | timestamp (required, immutable)
+//   - updatedAt: int (epoch ms) | timestamp (optional)
+//
+// Collection: reports/{id}
+// Document ID: Report ID (string, 1..128 chars)
+// Discriminated union on `kind` ('lost' | 'found'):
+// Shared fields:
+//   - id: string (required, immutable, must equal {id}, 1..128 chars)
+//   - kind: string (required, immutable, 'lost' | 'found')
+//   - reporterId: string (required, immutable, must equal request.auth.uid on create)
+//   - caseNumber: int (required, immutable, >= 1)
+//   - createdAt: int (epoch ms) | timestamp (required, immutable)
+//   - title: string (required, 3..70 chars)
+//   - category: string (required, enum of item categories)
+//   - description: string (required, 12..1200 chars)
+//   - location: map { lat: number (-90..90), lng: number (-180..180), name: string (1..90) } (required)
+//   - attributes: map ItemAttributes (required, strict keys & size limits)
+// Lost-specific fields (kind == 'lost'):
+//   - lossWindow: map { start: instant, end: instant, start <= end } (required)
+//   - route: list<RouteStop> (required, max 12 items)
+// Found-specific fields (kind == 'found'):
+//   - foundAt: int (epoch ms) | timestamp (required)
+//   - redactedImageUrl: string (optional, matches '^/api/evidence/[a-z0-9-]{1,80}$')
+//
+// Collection: summaries/{id}
+// Document ID: Case Summary ID (string, 1..128 chars)
+// Managed by Server Admin SDK (all client writes denied; authenticated read).
+// Fields:
+//   - id, caseNumber, kind, title, category, location, occurredAt, createdAt,
+//     phase?, recovered?, evidence?
+//
+// Collection: matches/{id}
+// Document ID: `${lostId}_${foundId}`
+// Managed by Server Admin SDK (all client writes denied; read only by participant).
+// Fields:
+//   - lostId: string (1..128 chars)
+//   - foundId: string (1..128 chars)
+//   - score: number (0..1)
+//   - reasons: list<string> (max 8)
+//   - components: map { visual, description, location, time }
+//
+// Collection: notifications/{id}
+// Document ID: Notification ID (string, 1..128 chars)
+// Managed by Server Admin SDK (all client writes denied; recipient-only read).
+// Fields:
+//   - id: string (1..128 chars)
+//   - recipientId: string (1..128 chars) - Target user UID
+//   - caseId: string (1..128 chars)
+//   - matchId: string (1..128 chars)
+//   - type: string ('possible_match' | 'claim_verified' | 'handover_ready')
+//   - message: string (optional, 1..180 chars)
+//   - createdAt: int (epoch ms) | timestamp
+//
+// Server-Only Collections (Admin SDK only; ALL client reads & writes denied):
+//   - case_events/{id}: Projected timeline events for each case
+//   - secret_clues/{id}: Redacted ownership verification clues & bounding boxes
+//   - private_evidence/{id}: Server-side private evidence answers
+//   - recovery_attempts/{id}: Claim verification attempt counters & lockouts
+//   - recovery_approvals/{id}: Handover approvals & one-time token digests
+//   - audit_logs/{id}: Security & verification audit trail
+//
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny all reads and writes across the entire database.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Helper Functions
+    // =========================================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Derive admin authority strictly from verified Firebase Auth custom claims.
+    function isAdmin() {
+      return isAuthenticated() &&
+             (('admin' in request.auth.token && request.auth.token.admin == true) ||
+              ('role' in request.auth.token && request.auth.token.role == 'admin'));
+    }
+
+    function isReportOwner() {
+      return isAuthenticated() &&
+             'reporterId' in resource.data &&
+             resource.data.reporterId == request.auth.uid;
+    }
+
+    function isSafeSingleSegmentId(val) {
+      return val is string && val.matches("^[a-zA-Z0-9_-]{1,128}$");
+    }
+
+    function isMatchParticipant() {
+      return isAuthenticated() &&
+             'lostId' in resource.data &&
+             'foundId' in resource.data &&
+             isSafeSingleSegmentId(resource.data.lostId) &&
+             isSafeSingleSegmentId(resource.data.foundId) &&
+             (
+               (exists(/databases/$(database)/documents/reports/$(resource.data.lostId)) &&
+                get(/databases/$(database)/documents/reports/$(resource.data.lostId)).data.reporterId == request.auth.uid) ||
+               (exists(/databases/$(database)/documents/reports/$(resource.data.foundId)) &&
+                get(/databases/$(database)/documents/reports/$(resource.data.foundId)).data.reporterId == request.auth.uid)
+             );
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == resource.data.uid;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function validStringLength(val, minLen, maxLen) {
+      return val is string &&
+             val.size() >= minLen &&
+             val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             validStringLength(data[field], minLen, maxLen);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() >= 5 &&
+             email.size() <= 254 &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+             url.size() >= 8 &&
+             url.size() <= 500 &&
+             (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function isValidList(list, maxSize) {
+      return list is list && list.size() <= maxSize;
+    }
+
+    function isValidInstant(val) {
+      return (val is int && val >= 0 && val <= 8640000000000000) ||
+             (val is timestamp);
+    }
+
+    function isValidCategory(cat) {
+      return cat in [
+        'Electronics',
+        'Accessories',
+        'Bags',
+        'Keys',
+        'Books & stationery',
+        'Other'
+      ];
+    }
+
+    function isValidCampusLocation(loc) {
+      return loc is map &&
+             loc.keys().hasAll(['lat', 'lng', 'name']) &&
+             loc.keys().hasOnly(['lat', 'lng', 'name']) &&
+             loc.lat is number && loc.lat >= -90 && loc.lat <= 90 &&
+             loc.lng is number && loc.lng >= -180 && loc.lng <= 180 &&
+             validStringLength(loc.name, 1, 90);
+    }
+
+    function isValidRouteStop(stop) {
+      return stop is map &&
+             stop.keys().hasAll(['lat', 'lng', 'name']) &&
+             stop.keys().hasOnly(['lat', 'lng', 'name', 'at']) &&
+             stop.lat is number && stop.lat >= -90 && stop.lat <= 90 &&
+             stop.lng is number && stop.lng >= -180 && stop.lng <= 180 &&
+             validStringLength(stop.name, 1, 90) &&
+             (!('at' in stop) || isValidInstant(stop.at));
+    }
+
+    function isValidRouteList(route) {
+      return route is list &&
+             route.size() <= 12 &&
+             (route.size() < 1 || isValidRouteStop(route[0])) &&
+             (route.size() < 2 || isValidRouteStop(route[1])) &&
+             (route.size() < 3 || isValidRouteStop(route[2])) &&
+             (route.size() < 4 || isValidRouteStop(route[3])) &&
+             (route.size() < 5 || isValidRouteStop(route[4])) &&
+             (route.size() < 6 || isValidRouteStop(route[5])) &&
+             (route.size() < 7 || isValidRouteStop(route[6])) &&
+             (route.size() < 8 || isValidRouteStop(route[7])) &&
+             (route.size() < 9 || isValidRouteStop(route[8])) &&
+             (route.size() < 10 || isValidRouteStop(route[9])) &&
+             (route.size() < 11 || isValidRouteStop(route[10])) &&
+             (route.size() < 12 || isValidRouteStop(route[11]));
+    }
+
+    function isValidLossWindow(win) {
+      return win is map &&
+             win.keys().hasAll(['start', 'end']) &&
+             win.keys().hasOnly(['start', 'end']) &&
+             isValidInstant(win.start) &&
+             isValidInstant(win.end) &&
+             (
+               (win.start is int && win.end is int && win.start <= win.end) ||
+               (win.start is timestamp && win.end is timestamp && win.start <= win.end)
+             );
+    }
+
+    function isValidDistinguishingFeatures(items) {
+      return items is list &&
+             items.size() <= 12 &&
+             (items.size() < 1 || validStringLength(items[0], 1, 100)) &&
+             (items.size() < 2 || validStringLength(items[1], 1, 100)) &&
+             (items.size() < 3 || validStringLength(items[2], 1, 100)) &&
+             (items.size() < 4 || validStringLength(items[3], 1, 100)) &&
+             (items.size() < 5 || validStringLength(items[4], 1, 100)) &&
+             (items.size() < 6 || validStringLength(items[5], 1, 100)) &&
+             (items.size() < 7 || validStringLength(items[6], 1, 100)) &&
+             (items.size() < 8 || validStringLength(items[7], 1, 100)) &&
+             (items.size() < 9 || validStringLength(items[8], 1, 100)) &&
+             (items.size() < 10 || validStringLength(items[9], 1, 100)) &&
+             (items.size() < 11 || validStringLength(items[10], 1, 100)) &&
+             (items.size() < 12 || validStringLength(items[11], 1, 100));
+    }
+
+    function isValidVisibleText(items) {
+      return items is list &&
+             items.size() <= 20 &&
+             (items.size() < 1 || validStringLength(items[0], 1, 120)) &&
+             (items.size() < 2 || validStringLength(items[1], 1, 120)) &&
+             (items.size() < 3 || validStringLength(items[2], 1, 120)) &&
+             (items.size() < 4 || validStringLength(items[3], 1, 120)) &&
+             (items.size() < 5 || validStringLength(items[4], 1, 120)) &&
+             (items.size() < 6 || validStringLength(items[5], 1, 120)) &&
+             (items.size() < 7 || validStringLength(items[6], 1, 120)) &&
+             (items.size() < 8 || validStringLength(items[7], 1, 120)) &&
+             (items.size() < 9 || validStringLength(items[8], 1, 120)) &&
+             (items.size() < 10 || validStringLength(items[9], 1, 120)) &&
+             (items.size() < 11 || validStringLength(items[10], 1, 120)) &&
+             (items.size() < 12 || validStringLength(items[11], 1, 120)) &&
+             (items.size() < 13 || validStringLength(items[12], 1, 120)) &&
+             (items.size() < 14 || validStringLength(items[13], 1, 120)) &&
+             (items.size() < 15 || validStringLength(items[14], 1, 120)) &&
+             (items.size() < 16 || validStringLength(items[15], 1, 120)) &&
+             (items.size() < 17 || validStringLength(items[16], 1, 120)) &&
+             (items.size() < 18 || validStringLength(items[17], 1, 120)) &&
+             (items.size() < 19 || validStringLength(items[18], 1, 120)) &&
+             (items.size() < 20 || validStringLength(items[19], 1, 120));
+    }
+
+    function isValidItemAttributes(attrs) {
+      return attrs is map &&
+             attrs.keys().hasAll(['category', 'visibleText', 'descriptionTerms']) &&
+             attrs.keys().hasOnly([
+               'category',
+               'brand',
+               'colour',
+               'visibleText',
+               'condition',
+               'descriptionTerms',
+               'imageDescriptor',
+               'embedding',
+               'distinguishingFeatures',
+               'altText'
+             ]) &&
+             isValidCategory(attrs.category) &&
+             isValidOptionalString(attrs, 'brand', 1, 60) &&
+             isValidOptionalString(attrs, 'colour', 1, 60) &&
+             isValidVisibleText(attrs.visibleText) &&
+             isValidOptionalString(attrs, 'condition', 1, 120) &&
+             isValidList(attrs.descriptionTerms, 160) &&
+             (!('imageDescriptor' in attrs) ||
+               (attrs.imageDescriptor is list && attrs.imageDescriptor.size() == 64)) &&
+             (!('embedding' in attrs) ||
+               (attrs.embedding is list && attrs.embedding.size() >= 1 && attrs.embedding.size() <= 3072)) &&
+             (!('distinguishingFeatures' in attrs) ||
+               isValidDistinguishingFeatures(attrs.distinguishingFeatures)) &&
+             isValidOptionalString(attrs, 'altText', 1, 180);
+    }
+
+    function isValidEvidenceUrl(url) {
+      return url is string &&
+             url.size() <= 100 &&
+             url.matches("^/api/evidence/[a-z0-9-]{1,80}$");
+    }
+
+    // =========================================================================
+    // Domain Validators (Used in BOTH create and update rules)
+    // =========================================================================
+
+    function isValidUser(uid) {
+      let data = request.resource.data;
+      return hasRequiredFields(['uid', 'email', 'displayName', 'role', 'createdAt']) &&
+             hasOnlyAllowedFields([
+               'uid',
+               'email',
+               'displayName',
+               'role',
+               'photoUrl',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             validStringLength(data.uid, 1, 128) &&
+             data.uid == uid &&
+             isValidEmail(data.email) &&
+             validStringLength(data.displayName, 1, 80) &&
+             data.role in ['user', 'admin'] &&
+             (!('photoUrl' in data) || isValidUrl(data.photoUrl)) &&
+             isValidInstant(data.createdAt) &&
+             (!('updatedAt' in data) || isValidInstant(data.updatedAt));
+    }
+
+    function isValidLostReport(docId) {
+      let data = request.resource.data;
+      return hasRequiredFields([
+               'id',
+               'kind',
+               'reporterId',
+               'caseNumber',
+               'createdAt',
+               'title',
+               'category',
+               'description',
+               'location',
+               'lossWindow',
+               'route',
+               'attributes'
+             ]) &&
+             hasOnlyAllowedFields([
+               'id',
+               'kind',
+               'reporterId',
+               'caseNumber',
+               'createdAt',
+               'title',
+               'category',
+               'description',
+               'location',
+               'lossWindow',
+               'route',
+               'attributes'
+             ]) &&
+             validStringLength(data.id, 1, 128) &&
+             data.id == docId &&
+             data.kind == 'lost' &&
+             validStringLength(data.reporterId, 1, 128) &&
+             data.caseNumber is int && data.caseNumber >= 1 &&
+             isValidInstant(data.createdAt) &&
+             validStringLength(data.title, 3, 70) &&
+             isValidCategory(data.category) &&
+             validStringLength(data.description, 12, 1200) &&
+             isValidCampusLocation(data.location) &&
+             isValidLossWindow(data.lossWindow) &&
+             isValidRouteList(data.route) &&
+             isValidItemAttributes(data.attributes);
+    }
+
+    function isValidFoundReport(docId) {
+      let data = request.resource.data;
+      return hasRequiredFields([
+               'id',
+               'kind',
+               'reporterId',
+               'caseNumber',
+               'createdAt',
+               'title',
+               'category',
+               'description',
+               'location',
+               'foundAt',
+               'attributes'
+             ]) &&
+             hasOnlyAllowedFields([
+               'id',
+               'kind',
+               'reporterId',
+               'caseNumber',
+               'createdAt',
+               'title',
+               'category',
+               'description',
+               'location',
+               'foundAt',
+               'attributes',
+               'redactedImageUrl'
+             ]) &&
+             validStringLength(data.id, 1, 128) &&
+             data.id == docId &&
+             data.kind == 'found' &&
+             validStringLength(data.reporterId, 1, 128) &&
+             data.caseNumber is int && data.caseNumber >= 1 &&
+             isValidInstant(data.createdAt) &&
+             validStringLength(data.title, 3, 70) &&
+             isValidCategory(data.category) &&
+             validStringLength(data.description, 12, 1200) &&
+             isValidCampusLocation(data.location) &&
+             isValidInstant(data.foundAt) &&
+             isValidItemAttributes(data.attributes) &&
+             (!('redactedImageUrl' in data) || isValidEvidenceUrl(data.redactedImageUrl));
+    }
+
+    function isValidReport(docId) {
+      let data = request.resource.data;
+      return ('kind' in data) &&
+             (
+               (data.kind == 'lost' && isValidLostReport(docId)) ||
+               (data.kind == 'found' && isValidFoundReport(docId))
+             );
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    // Users: Strictly owner-only read/write (PII protection) + admin override.
+    // Non-admins cannot self-assign 'admin' on create or modify 'role' on update.
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isAuthenticated() &&
+                       isValidUser(uid) &&
+                       ((isOwner(uid) && uidUnchanged() && request.resource.data.role == 'user') || isAdmin());
+      allow update: if isAuthenticated() &&
+                       isValidUser(uid) &&
+                       areImmutableFieldsUnchanged(['uid', 'createdAt']) &&
+                       ((isOwner(uid) && uidNotModified() && areImmutableFieldsUnchanged(['role'])) || isAdmin());
+      allow delete: if isOwner(uid) || isAdmin();
+    }
+
+    // Reports: Authenticated reads; creates require reporterId == request.auth.uid.
+    // Updates/deletes restricted to report owner with immutable identity & timestamps.
+    match /reports/{id} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+                       'reporterId' in request.resource.data &&
+                       request.resource.data.reporterId == request.auth.uid &&
+                       isValidReport(id);
+      allow update: if isReportOwner() &&
+                       isValidReport(id) &&
+                       areImmutableFieldsUnchanged(['id', 'kind', 'reporterId', 'caseNumber', 'createdAt']);
+      allow delete: if isReportOwner();
+    }
+
+    // Summaries: Authenticated reads for projected case summaries.
+    // All client writes are denied (managed exclusively by server Admin SDK).
+    match /summaries/{id} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    // Matches: Authenticated reads restricted to participants (reporter of lostId or foundId).
+    // All client writes are denied (managed exclusively by server Admin SDK).
+    match /matches/{id} {
+      allow read: if isMatchParticipant();
+      allow write: if false;
+    }
+
+    // Case Events: Projected cleanly by server; denied to direct client access.
+    match /case_events/{id} {
+      allow read, write: if false;
+    }
+
+    // Notifications: Users may read only notifications addressed to them.
+    // All client writes are denied (managed exclusively by server Admin SDK).
+    match /notifications/{id} {
+      allow read: if isAuthenticated() &&
+                     'recipientId' in resource.data &&
+                     resource.data.recipientId == request.auth.uid;
+      allow write: if false;
+    }
+
+    // Server-Only Sensitive Collections: Managed exclusively by server Admin SDK.
+    // Completely denied to all client reads and writes.
+    match /secret_clues/{id} {
+      allow read, write: if false;
+    }
+
+    match /private_evidence/{id} {
+      allow read, write: if false;
+    }
+
+    match /recovery_attempts/{id} {
+      allow read, write: if false;
+    }
+
+    match /recovery_approvals/{id} {
+      allow read, write: if false;
+    }
+
+    match /audit_logs/{id} {
+      allow read, write: if false;
+    }
+  }
+}

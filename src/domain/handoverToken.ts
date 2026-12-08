@@ -1,8 +1,8 @@
 import { tokenDigestSchema } from './schemas';
-import { MINUTE_MS } from './time';
+import { HOUR_MS } from './time';
 import type { HandoverToken } from './types';
 
-export const HANDOVER_TOKEN_POLICY = { bytes: 32, ttlMs: 15 * MINUTE_MS } as const;
+export const HANDOVER_TOKEN_POLICY = { bytes: 32, ttlMs: 48 * HOUR_MS } as const;
 
 /** Encodes 256 bits supplied by a trusted cryptographic random source. */
 export function createHandoverCode(randomBytes: Uint8Array): string {

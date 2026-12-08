@@ -27,7 +27,7 @@ export function ReportDetailsStep({ errors, isLost }: { errors: FieldErrors; isL
     <div className="intake-upload">
       <span className="intake-icon"><Camera size={22} aria-hidden="true" /></span>
       <FormField name="photo" label="Item photo" optional error={errors.photo}
-        hint={photoName || 'JPEG, PNG or WebP · up to 8 MB'}>
+        hint={photoName || 'JPEG, PNG or WebP · up to 5 MB'}>
         {(props) => <input {...props} type="file" accept={imageMimeTypes.join(',')}
           onChange={(event) => setPhotoName(event.currentTarget.files?.[0]?.name ?? '')} />}
       </FormField>

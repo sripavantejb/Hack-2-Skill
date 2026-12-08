@@ -30,6 +30,23 @@ function imageSimilarity(left: number[] | undefined, right: number[] | undefined
   return Math.min(1, left.reduce((sum, bin, index) => sum + Math.min(bin, right[index] ?? 0), 0));
 }
 
+/** Computes clamped cosine similarity [0, 1] between two stored embedding vectors. */
+export function cosineSimilarity(left: readonly number[] | undefined, right: readonly number[] | undefined): number {
+  if (!left || !right || left.length === 0 || left.length !== right.length) return 0;
+  let dot = 0;
+  let magLeft = 0;
+  let magRight = 0;
+  for (let i = 0; i < left.length; i += 1) {
+    const a = left[i] ?? 0;
+    const b = right[i] ?? 0;
+    dot += a * b;
+    magLeft += a * a;
+    magRight += b * b;
+  }
+  const denom = Math.sqrt(magLeft) * Math.sqrt(magRight);
+  return denom > 0 ? Math.max(0, Math.min(1, dot / denom)) : 0;
+}
+
 /** Scores cached report attributes and explains the supporting evidence. */
 export function scoreMatch(lost: LostReport, found: FoundReport, semantic?: number): Match {
   const ids = { lostId: lost.id, foundId: found.id };
@@ -45,8 +62,11 @@ export function scoreMatch(lost: LostReport, found: FoundReport, semantic?: numb
   const near = closest.kind === 'stop'
     ? closest.stop.name
     : `the route from ${closest.from.name} to ${closest.to.name}`;
+  const colorScore = imageSimilarity(lost.attributes.imageDescriptor, found.attributes.imageDescriptor);
+  const vectorScore = cosineSimilarity(lost.attributes.embedding, found.attributes.embedding);
+  const visual = vectorScore > 0 ? Math.max(colorScore, vectorScore) : colorScore;
   const components = {
-    visual: imageSimilarity(lost.attributes.imageDescriptor, found.attributes.imageDescriptor),
+    visual,
     description: semantic ?? dice(lost.attributes.descriptionTerms, found.attributes.descriptionTerms),
     location: Math.exp(-closest.metres / MATCH_POLICY.locationDecayMetres),
     time: Math.exp(-elapsed / MATCH_POLICY.timeDecayMs),

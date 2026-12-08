@@ -1,13 +1,18 @@
 import { privateEvidenceSchema } from '../domain/recovery';
 import type { PrivateEvidence } from '../domain/recovery';
 import { createRecoveryWorkflow } from './recoveryWorkflow';
+import { parseItinerary } from '../agents/itineraryAgent';
 import { coordinateIntake } from '../agents/localCoordinator';
 import { run as intake } from '../agents/localIntake';
+import { generatePrecinctInsight } from '../agents/precinctAgent';
+import { publicCampusZone } from '../domain/campus';
+import { CAMPUS_LOCATIONS } from '../domain/campusData';
+import { DAY_MS } from '../domain/time';
 import {
   caseEventSchema, foundReportSchema, foundReportInputSchema, lostReportSchema,
   lostReportInputSchema, matchSchema, notificationSchema,
 } from '../domain/schemas';
-import type { CaseEvent, CaseSummary, FoundReport, FoundReportInput, LostReport, LostReportInput,
+import type { AuditEntry, CaseEvent, CaseSummary, FoundReport, FoundReportInput, LostReport, LostReportInput,
   Match, Notification, Report,
 } from '../domain/types';
 import { describeImage } from './imageEvidence';
@@ -40,12 +45,13 @@ export function createMemoryRepository(options: Options = {}): Repository {
   const matches: Match[] = [];
   const events: CaseEvent[] = [];
   const notifications: Notification[] = [];
+  const auditLogs: AuditEntry[] = [];
   const listeners = new Set<() => void>();
   const privateClues = new Map<string, PrivateEvidence>();
   if (options.seeded !== false) privateClues.set('demo-37', {
     mark: 'Blue star sticker', detail: 'Small white scratch', noInventoryLabel: true,
   });
-  const recover = createRecoveryWorkflow({ records, cases, matches, events }, (id) => privateClues.get(id),
+  const recover = createRecoveryWorkflow({ records, cases, matches, events, notifications, auditLogs }, (id) => privateClues.get(id),
     { now, demo: (lostId, foundId) => options.seeded !== false && lostId === 'demo-33' && foundId === 'demo-37' });
   let snapshot = empty;
   let caseNumber = 43;
@@ -118,6 +124,30 @@ export function createMemoryRepository(options: Options = {}): Repository {
       const outcome = await recover(actorId, action);
       if (action.action !== 'status') updated();
       return outcome;
+    },
+    parseItinerary: (notes) => parseItinerary(notes),
+    fetchPrecinct: async (testAdmin = false) => {
+      if (!testAdmin) throw new ReportSubmissionError('Admin privileges (`admin` custom claim) are required.');
+      const at = now();
+      const zoneCounts = new Map<string, number>();
+      const donationQueue = [...records.values()]
+        .filter((r) => r.kind === 'found' && !cases.get(r.id)?.recovered && at - r.createdAt >= 30 * DAY_MS)
+        .map((r) => ({ id: r.id, caseNumber: r.caseNumber, title: r.title, category: r.category, location: publicCampusZone(r.location).name, ageDays: Math.floor((at - r.createdAt) / DAY_MS) }));
+      for (const r of records.values()) {
+        const zone = publicCampusZone(r.location).name;
+        zoneCounts.set(zone, (zoneCounts.get(zone) ?? 0) + 1);
+      }
+      const hotspots = Object.values(CAMPUS_LOCATIONS).map((loc) => ({ name: loc.name, count: zoneCounts.get(loc.name) ?? 0, lat: loc.lat, lng: loc.lng }));
+      const top = hotspots.reduce((a, b) => (b.count > a.count ? b : a), hotspots[0] ?? { name: 'Central Library', count: 0 });
+      const suspiciousClaims = auditLogs.filter((entry) => entry.suspicious).map((entry) => ({
+        id: entry.id, actorTag: `user-${entry.actorId.slice(0, 6)}`, lostId: entry.lostId, foundId: entry.foundId,
+        action: entry.action, outcome: entry.outcome, at: entry.at,
+      }));
+      const insight = await generatePrecinctInsight({
+        topZone: top.name, topZoneCount: top.count, topCategory: 'Electronics',
+        unclaimedDonationCount: donationQueue.length, suspiciousCount: suspiciousClaims.length,
+      });
+      return { insight, hotspots, donationQueue, suspiciousClaims };
     },
   };
 }

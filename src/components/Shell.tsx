@@ -1,9 +1,11 @@
-import { Bell, ClipboardList, Crosshair, FilePlus2, PackagePlus, Radar, ShieldCheck, Map, Search } from 'lucide-react';
+import { Bell, ClipboardList, Crosshair, FilePlus2, LogIn, LogOut, Map, PackagePlus, Radar, Search, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { config } from '../config';
 import { useCases, useRepository } from '../hooks/useCases';
+import { firebaseAuthConfigured, signInWithGoogle, signOutGoogle, subscribeAuthState } from '../services/firebaseClient';
+import type { AuthSessionUser } from '../services/firebaseClient';
 
 const nav = [
   { to: '/', label: 'Case desk', icon: ClipboardList },
@@ -11,6 +13,7 @@ const nav = [
   { to: '/report-found', label: 'Report found', icon: PackagePlus },
   { to: '/map', label: 'Campus map', icon: Map },
   { to: '/search', label: 'Web search', icon: Search },
+  { to: '/precinct', label: 'Precinct admin', icon: ShieldAlert },
 ];
 
 /** Provides navigation, route focus, and a consistent campus identity. */
@@ -20,6 +23,8 @@ export function Shell(): ReactElement {
   const { pathname } = useLocation();
   const previous = useRef(pathname);
   const main = useRef<HTMLElement>(null);
+  const [user, setUser] = useState<AuthSessionUser | null>(null);
+  useEffect(() => subscribeAuthState(setUser), []);
   useEffect(() => {
     if (previous.current === pathname) return;
     previous.current = pathname;
@@ -51,11 +56,30 @@ export function Shell(): ReactElement {
       <div className="workspace">
         <header className="topbar">
           <span><Radar size={17} aria-hidden="true" />Campus Lost &amp; Found</span>
-          <NavLink className="alert-link" to="/alerts" aria-label={`Match alerts (${alerts.length})`}>
-            <Bell size={18} aria-hidden="true" />{alerts.length > 0 && <i />}
-          </NavLink>
+          <div className="flex items-center gap-3">
+            {firebaseAuthConfigured && (
+              user ? (
+                <button type="button" className="button button-neutral" onClick={() => { void signOutGoogle(); }}>
+                  <LogOut size={16} aria-hidden="true" />Sign out ({user.displayName})
+                </button>
+              ) : (
+                <button type="button" className="button button-primary" onClick={() => { void signInWithGoogle(); }}>
+                  <LogIn size={16} aria-hidden="true" />Sign in with Google
+                </button>
+              )
+            )}
+            <NavLink className="alert-link" to="/alerts" aria-label={`Match alerts (${alerts.length})`}>
+              <Bell size={18} aria-hidden="true" />{alerts.length > 0 && <i />}
+            </NavLink>
+          </div>
         </header>
+        <div className="sr-only" aria-live="polite" aria-atomic="true">
+          {alerts.length > 0 ? `${alerts.length} campus notifications` : ''}
+        </div>
         <main id="main-content" ref={main} tabIndex={-1} className="main-content">{syncError && <p role="status">{syncError}</p>}<Outlet /></main>
+        <footer className="site-footer">
+          <small>Sherlost · {config.campusName} · Privacy-preserving lost &amp; found coordination</small>
+        </footer>
       </div>
     </div>
   );

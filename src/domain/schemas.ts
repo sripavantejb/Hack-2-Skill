@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const reportKinds = ['lost', 'found'] as const;
 export const categories = ['Electronics', 'Accessories', 'Bags', 'Keys', 'Books & stationery', 'Other'] as const;
 export const imageMimeTypes = ['image/jpeg', 'image/png', 'image/webp'] as const;
-export const maxImageBytes = 8 * 1024 * 1024;
+export const maxImageBytes = 5 * 1024 * 1024;
 
 const text = (max: number, min = 1): z.ZodString => z.string().trim().min(min).max(max);
 const id = text(128);
@@ -37,6 +37,7 @@ export const itemAttributesSchema = z.object({
   condition: text(120).optional(),
   descriptionTerms: z.array(text(50)).max(160),
   imageDescriptor: imageDescriptorSchema.optional(),
+  embedding: z.array(z.number().finite()).min(1).max(3072).optional(),
   distinguishingFeatures: z.array(text(100)).max(12).optional(),
   altText: text(180).optional(),
 }).strict();
@@ -127,8 +128,31 @@ export const caseEventSchema = z.object({
   type: z.enum(['report_received', 'match_scan', 'notification_created', 'claim_reviewed', 'handover_updated', 'step_started', 'step_completed', 'step_failed', 'evidence_redacted']),
   message: text(200),
 }).strict();
+export const notificationTypes = ['possible_match', 'claim_verified', 'handover_ready'] as const;
 export const notificationSchema = z.object({
   id, recipientId: id, caseId: id, matchId: id,
-  type: z.literal('possible_match'),
+  type: z.enum(notificationTypes),
+  message: text(180).optional(),
   createdAt: instant,
+}).strict();
+
+export const auditEntrySchema = z.object({
+  id,
+  actorId: id,
+  lostId: id,
+  foundId: id,
+  action: z.enum(['verify', 'issue', 'confirm']),
+  outcome: z.enum(['passed', 'failed', 'locked']),
+  suspicious: z.boolean(),
+  at: instant,
+}).strict();
+
+export const itineraryInputSchema = z.object({
+  notes: text(500, 3),
+}).strict();
+
+export const itineraryStopSchema = z.object({
+  place: text(90),
+  approxTime: text(40),
+  location: campusLocationSchema,
 }).strict();

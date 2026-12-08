@@ -83,3 +83,12 @@
 .match-factors dl { margin-top: 6px; }
 .match-factors dl > div { display: flex; gap: 8px; justify-content: space-between; padding: 3px 0; }
 .match-factors small { color: var(--muted); }
+.qr-image { border: 1px solid #c9d8cd; border-radius: 10px; background: #fff; padding: 6px; }
+.badge-samaritan { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 8px; background: #e1f2e1; border: 1px solid #8fb298; color: #164b33; font-weight: 700; font-size: 13px; margin: 8px 0 12px; }
+.itinerary-box { display: grid; gap: 6px; margin: 10px 0 14px; padding: 11px; border: 1px solid #cfded2; border-radius: 8px; background: #f3f7ef; }
+.precinct-auth { max-width: 480px; }
+.precinct-grid { display: grid; gap: 18px; }
+.precinct-insight { padding: 16px 18px; border-radius: 12px; border: 1px solid #b8d0bf; background: #e7f2df; color: #164430; }
+.precinct-insight h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 750; margin-bottom: 6px; }
+.site-footer { padding: 16px 39px 24px; color: var(--muted); border-top: 1px solid var(--line); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }

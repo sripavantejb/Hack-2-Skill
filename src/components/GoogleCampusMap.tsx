@@ -27,6 +27,7 @@ export function GoogleCampusMap({ pins, route, density, onPick, label = 'Campus 
     map: google.maps.Map;
     maps: google.maps.MapsLibrary;
     markers: google.maps.MarkerLibrary;
+    visualization?: google.maps.VisualizationLibrary;
   }>();
   const [error, setError] = useState('');
   useEffect(() => {
@@ -38,7 +39,7 @@ export function GoogleCampusMap({ pins, route, density, onPick, label = 'Campus 
       if (alive) setError('Google Maps is unavailable. Use the location list below.');
     }
     window.addEventListener('sherlost-maps-auth-error', unavailable);
-    void mapLibraries().then(({ map: maps, marker: markers }) => {
+    void mapLibraries().then(({ map: maps, marker: markers, visualization }) => {
       if (!alive) return;
       const map = new maps.Map(host, {
         center: campusCenter, zoom: 16, mapId: mapsConfig.mapId,
@@ -49,7 +50,7 @@ export function GoogleCampusMap({ pins, route, density, onPick, label = 'Campus 
         const point = event.latLng?.toJSON();
         if (point) pick.current?.(point);
       });
-      setActive({ map, maps, markers });
+      setActive({ map, maps, markers, visualization });
     }).catch(unavailable);
     return () => {
       alive = false;
@@ -61,14 +62,20 @@ export function GoogleCampusMap({ pins, route, density, onPick, label = 'Campus 
 
   useEffect(() => {
     if (!active) return;
-    const { map, maps, markers } = active;
+    const { map, maps, markers, visualization } = active;
     const line = route && route.length > 1 ? new maps.Polyline({
       map, path: [...route], strokeColor: '#b35d06', strokeOpacity: 1, strokeWeight: 4,
     }) : undefined;
     const spots = pins.map((pin) => new markers.AdvancedMarkerElement({
       map, position: pin, title: pin.count ? `${pin.name}, ${pin.count} reports` : pin.name,
     }));
-    const glow = density ? densityOverlay(maps, map, pins) : undefined;
+    const weighted = pins.filter(({ count }) => count).map((pin) => ({
+      location: new google.maps.LatLng(pin.lat, pin.lng), weight: pin.count ?? 1,
+    }));
+    const heatmap = density && visualization && weighted.length > 0 ? new visualization.HeatmapLayer({
+      data: weighted, map, radius: 42,
+    }) : undefined;
+    const glow = density && !heatmap ? densityOverlay(maps, map, pins) : undefined;
     if (!follow && pins.length === 1 && pins[0]) map.panTo(pins[0]);
     if (!follow && route && route.length > 1) {
       const bounds = new google.maps.LatLngBounds();
@@ -77,6 +84,7 @@ export function GoogleCampusMap({ pins, route, density, onPick, label = 'Campus 
     }
     return () => {
       line?.setMap(null);
+      heatmap?.setMap(null);
       glow?.setMap(null);
       for (const spot of spots) spot.map = null;
     };

@@ -1,7 +1,9 @@
+import { Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactElement } from 'react';
 import { campusLocations, config } from '../config';
 import type { CampusLocation } from '../domain/types';
+import { useRepository } from '../hooks/useCases';
 import { campusInputTime } from '../pages/reportFields';
 import type { FieldErrors } from '../pages/reportFields';
 import { FormField } from './FormField';
@@ -23,18 +25,47 @@ interface Props {
 const stops = Object.entries(campusLocations);
 const stopLimit = 3;
 
-/** Groups the location, incident time, and optional route without exposing private coordinates. */
+/** Groups location, time, and natural-language day-route parsing without exposing private coordinates. */
 export function ReportIncidentStep({ isLost, active, errors, selected, onSelect, useRange, onRange, route, onRoute }: Props): ReactElement {
+  const { parseItinerary } = useRepository();
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
   const [foundAt, setFoundAt] = useState('');
   const [nextStop, setNextStop] = useState('');
+  const [dayNotes, setDayNotes] = useState('');
+  const [dayStatus, setDayStatus] = useState('');
+  const [parsing, setParsing] = useState(false);
 
   function addStop(): void {
     const point = stops.find(([id]) => id === nextStop)?.[1];
     if (point && route.length < stopLimit && !route.includes(point) && point !== selected?.point) {
       onRoute([...route, point]);
       setNextStop('');
+    }
+  }
+
+  async function mapDay(): Promise<void> {
+    if (!parseItinerary || dayNotes.trim().length < 3) {
+      setDayStatus('Describe at least one campus stop (e.g. "library at 10, cafeteria at 1").');
+      return;
+    }
+    setParsing(true);
+    setDayStatus('Mapping your campus stops…');
+    try {
+      const parsed = await parseItinerary(dayNotes);
+      if (parsed.length === 0) {
+        setDayStatus('No recognized campus landmarks found. Select stops manually below.');
+        return;
+      }
+      const first = parsed[0]?.location;
+      const rest = parsed.slice(1, 1 + stopLimit).map((item) => item.location);
+      if (first && !selected) onSelect({ point: first, source: 'landmark' });
+      onRoute(selected ? parsed.slice(0, stopLimit).map((item) => item.location).filter((p) => p.name !== selected.point.name) : rest);
+      setDayStatus(`Mapped ${parsed.map((item) => `${item.place} (${item.approxTime})`).join(' → ')}.`);
+    } catch {
+      setDayStatus('Could not map your notes automatically. Choose stops below.');
+    } finally {
+      setParsing(false);
     }
   }
 
@@ -60,9 +91,20 @@ export function ReportIncidentStep({ isLost, active, errors, selected, onSelect,
         <button type="button" className="button button-neutral" onClick={() => setFoundAt(campusInputTime(Date.now()))}>Use current time</button>
       </div>}
     </div>
-    {isLost && <details className="intake-route" open={errors.route ? true : undefined}>
+    {isLost && <details className="intake-route" open={errors.route || dayStatus ? true : undefined}>
       <summary>Add route stops <span>Optional</span></summary>
-      <p className="hint">Add up to three campus places you visited after the last known location, in order.</p>
+      <p className="hint">Where did you go that day? Type your stops in plain language or pick up to three below.</p>
+      {parseItinerary && <div className="itinerary-box">
+        <label htmlFor="day-notes">Describe your day</label>
+        <div className="intake-time-row">
+          <input id="day-notes" value={dayNotes} maxLength={500} placeholder="e.g. library at 10, cafeteria around 1, 4pm north gate"
+            onChange={(event) => setDayNotes(event.target.value)} />
+          <button type="button" className="button button-neutral" disabled={parsing} onClick={() => { void mapDay(); }}>
+            <Sparkles size={15} aria-hidden="true" />{parsing ? 'Mapping…' : 'Map my day'}
+          </button>
+        </div>
+        {dayStatus && <p className="hint" role="status">{dayStatus}</p>}
+      </div>}
       <div className="intake-time-row">
         <FormField name="route" label="Next stop on your route" error={errors.route}>
           {(props) => <select {...props} value={nextStop} onChange={(event) => setNextStop(event.target.value)} disabled={route.length >= stopLimit}>

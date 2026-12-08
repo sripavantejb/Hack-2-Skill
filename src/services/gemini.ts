@@ -1,6 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import type { GenerateContentParameters, Schema } from '@google/genai';
 import type { z } from 'zod';
+import { resolveModels } from '../server/config/models';
 
 export interface EvidenceImage { mimeType: 'image/png'; data: string }
 export interface GeminiRequest<T> {
@@ -8,15 +9,18 @@ export interface GeminiRequest<T> {
   image?: EvidenceImage;
   schema: z.ZodType<T>;
   responseSchema: Schema;
+  tier?: 'reasoning' | 'light';
 }
 export interface Gemini {
   generate<T>(request: GeminiRequest<T>): Promise<T>;
+  embed?(input: { text: string; image?: EvidenceImage }): Promise<number[] | undefined>;
 }
 interface GeminiPayload { text?: string; grounding?: unknown }
 interface SearchGemini extends Gemini {
   grounded<T, R>(request: GeminiRequest<T>, validate: (value: T, grounding: unknown) => R): Promise<R>;
 }
 type Transport = (request: GenerateContentParameters) => Promise<string | GeminiPayload | undefined>;
+type EmbedTransport = (model: string, input: { text: string; image?: EvidenceImage }) => Promise<number[] | undefined>;
 type ErrorCode = 'invalid-response' | 'timeout' | 'unavailable' | 'rejected';
 
 const messages: Record<ErrorCode, string> = {
@@ -33,21 +37,37 @@ export class GeminiError extends Error {
   }
 }
 
-/** Creates the server-only Gemini adapter with one bounded retry and validated output. */
+/** Creates the server-only Gemini adapter with centralized models, embeddings, bounded retry, and Zod checks. */
 export function createGemini(options: {
-  apiKey?: string; model?: string; timeoutMs?: number; transport?: Transport;
+  apiKey?: string; model?: string; lightModel?: string; embeddingModel?: string;
+  embeddingFallbackModel?: string; timeoutMs?: number; transport?: Transport; embedTransport?: EmbedTransport;
 }): SearchGemini {
-  const { apiKey, model = 'gemini-3.8-flash', timeoutMs = 12_000 } = options;
-  const sdk = !options.transport && apiKey ? new GoogleGenAI({ apiKey }) : undefined;
-  const transport: Transport = options.transport ?? (async (request) => {
+  const defaults = resolveModels();
+  const model = options.model ?? defaults.REASONING_MODEL;
+  const lightModel = options.lightModel ?? defaults.LIGHT_MODEL;
+  const embeddingModel = options.embeddingModel ?? defaults.EMBEDDING_MODEL;
+  const embeddingFallbackModel = options.embeddingFallbackModel ?? defaults.EMBEDDING_FALLBACK_MODEL;
+  const timeoutMs = options.timeoutMs ?? 12_000;
+  const sdk = !options.transport && options.apiKey ? new GoogleGenAI({ apiKey: options.apiKey }) : undefined;
+
+  const transport: Transport = options.transport ?? (async (req) => {
     if (!sdk) throw new GeminiError('rejected');
-    const response = await sdk.models.generateContent(request);
+    const response = await sdk.models.generateContent(req);
     return { text: response.text, grounding: response.candidates?.[0]?.groundingMetadata };
   });
 
-  async function request<T, R>({ prompt, image, schema, responseSchema }: GeminiRequest<T>,
-    validate: (value: T, grounding: unknown) => R, ground = false,
+  const embedTransport: EmbedTransport | undefined = options.embedTransport ?? (sdk ? async (embedModel, input) => {
+    const parts = input.image ? [{ text: input.text }, { inlineData: input.image }] : [{ text: input.text }];
+    const response = await sdk.models.embedContent({ model: embedModel, contents: [{ role: 'user', parts }] });
+    return response.embeddings?.[0]?.values;
+  } : undefined);
+
+  async function request<T, R>(
+    { prompt, image, schema, responseSchema, tier }: GeminiRequest<T>,
+    validate: (value: T, grounding: unknown) => R,
+    ground = false,
   ): Promise<R> {
+    const selectedModel = tier === 'light' ? lightModel : model;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const controller = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -60,7 +80,8 @@ export function createGemini(options: {
         });
         const parts = image ? [{ text: prompt }, { inlineData: image }] : [{ text: prompt }];
         const output = await Promise.race([deadline, transport({
-          model, contents: [{ role: 'user', parts }],
+          model: selectedModel,
+          contents: [{ role: 'user', parts }],
           config: {
             responseMimeType: 'application/json', responseSchema, abortSignal: controller.signal,
             automaticContinuation: false, automaticFunctionCalling: { disable: true },
@@ -91,6 +112,20 @@ export function createGemini(options: {
   return {
     generate: (input) => request(input, (value) => value),
     grounded: (input, validate) => request(input, validate, true),
+    embed: async (input) => {
+      if (!embedTransport) return undefined;
+      try {
+        const vector = await embedTransport(embeddingModel, input);
+        if (vector && vector.length > 0) return vector;
+      } catch {
+        // Fall through to text fallback model
+      }
+      try {
+        return await embedTransport(embeddingFallbackModel, { text: input.text });
+      } catch {
+        return undefined;
+      }
+    },
   };
 }
 

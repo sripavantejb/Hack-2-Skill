@@ -1,8 +1,8 @@
 import type { z } from 'zod';
 import type {
-  boundingBoxSchema, campusLocationSchema, caseEventSchema, caseSummarySchema, categorySchema,
+  auditEntrySchema, boundingBoxSchema, campusLocationSchema, caseEventSchema, caseSummarySchema, categorySchema,
   claimSchema, foundReportInputSchema, foundReportSchema, handoverSchema, handoverTokenSchema,
-  itemAttributesSchema, lossWindowSchema, lostReportInputSchema, lostReportSchema, matchSchema,
+  itemAttributesSchema, itineraryStopSchema, lossWindowSchema, lostReportInputSchema, lostReportSchema, matchSchema,
   notificationSchema, pointSchema, routeStopSchema, secretClueSchema,
 } from './schemas';
 
@@ -26,3 +26,5 @@ export type CaseEvent = z.infer<typeof caseEventSchema>;
 export type SecretClue = z.infer<typeof secretClueSchema>;
 export type BoundingBox = z.infer<typeof boundingBoxSchema>;
 export type Notification = z.infer<typeof notificationSchema>;
+export type AuditEntry = z.infer<typeof auditEntrySchema>;
+export type ItineraryStop = z.infer<typeof itineraryStopSchema>;

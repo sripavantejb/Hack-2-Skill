@@ -1,6 +1,7 @@
+import { memo } from 'react';
+import type { ReactElement } from 'react';
 import { ArrowUpRight, Backpack, BookOpen, Clock3, Headphones, KeyRound, MapPin, Package, Umbrella } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import type { ReactElement } from 'react';
 import type { CaseSummary, Category } from '../domain/types';
 import { campusDate, caseLabel } from './caseFormat';
 
@@ -10,7 +11,7 @@ const categoryIcons: Record<Category, typeof Package> = {
 };
 
 /** Displays the campus-visible fields of a case and links to its detail view. */
-export function CaseCard({ item }: { item: CaseSummary }): ReactElement {
+export const CaseCard = memo(function CaseCard({ item }: { item: CaseSummary }): ReactElement {
   const Icon = categoryIcons[item.category];
   return (
     <Link to={`/cases/${item.id}`} className="case-card" aria-label={`${caseLabel(item.caseNumber)}, ${item.title}, ${item.recovered ? 'recovered' : item.kind}`}>
@@ -26,4 +27,4 @@ export function CaseCard({ item }: { item: CaseSummary }): ReactElement {
       <div className="case-meta"><Clock3 size={14} aria-hidden="true" />{campusDate(item.occurredAt)}<ArrowUpRight className="ml-auto" size={16} aria-hidden="true" /></div>
     </Link>
   );
-}
+});

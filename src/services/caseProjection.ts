@@ -31,7 +31,7 @@ export function projectSnapshot(
       || records.get(item.id)?.reporterId === viewer).reverse(),
     matches: visibleMatches,
     events: events.filter((event) => records.get(event.caseId)?.reporterId === viewer).reverse(),
-    alerts: notices.map(({ id, caseId, createdAt }) => ({ id, caseId, createdAt })).reverse(),
+    alerts: notices.map(({ id, caseId, type, message, createdAt }) => ({ id, caseId, type, message, createdAt })).reverse(),
     matchCount: new Set(notices.map((notice) => notice.matchId)).size,
   };
 }

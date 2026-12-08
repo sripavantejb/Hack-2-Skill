@@ -1,13 +1,13 @@
 // @vitest-environment node
-import { randomBytes } from 'node:crypto';
 import { PNG } from 'pngjs';
+import request from 'supertest';
 import { expect, it } from 'vitest';
-import { createCaseApi } from '../src/server/caseApi';
-import { createCaseService } from '../src/server/caseService';
-import { createGemini } from '../src/services/gemini';
 import { campusLocations } from '../src/config';
-import { snapshotSchema } from '../src/services/caseSnapshot';
 import { caseSummarySchema } from '../src/domain/schemas';
+import { createApp } from '../src/server/app';
+import { createCaseService } from '../src/server/caseService';
+import { snapshotSchema } from '../src/services/caseSnapshot';
+import { createGemini } from '../src/services/gemini';
 
 const now = Date.UTC(2026, 11, 8, 10);
 const origin = 'https://sherlost.test';
@@ -19,15 +19,13 @@ const attributes = {
   category: 'Electronics', brand: '', colour: 'black', distinguishingFeatures: ['Folding shell'],
   visibleText: '', condition: 'Used', altText: 'Black folding headphones',
 };
-const data = Buffer.alloc(64 * 64 * 4, 255);
-const bytes = PNG.sync.write({ width: 64, height: 64, data });
-const photo = bytes.toString('base64');
+const photo = PNG.sync.write({ width: 64, height: 64, data: Buffer.alloc(64 * 64 * 4, 255) }).toString('base64');
 
 it('publishes only a derivative and grants match reasons and alerts to participants', async () => {
   let matchCalls = 0;
   const gemini = createGemini({
-    transport: async (request) => {
-      const contents = request.contents;
+    transport: async (req) => {
+      const contents = req.contents;
       if (!Array.isArray(contents)) throw new Error('Expected message parts.');
       const source = contents[0];
       if (!source || typeof source !== 'object' || !('parts' in source)) throw new Error('Missing message parts.');
@@ -45,41 +43,37 @@ it('publishes only a derivative and grants match reasons and alerts to participa
     },
   });
   const service = createCaseService(gemini, () => now);
-  const api = createCaseApi(service, randomBytes(32), origin);
-  const open = async (): Promise<string> => {
-    const response = await api(new Request(`${origin}/api/cases`));
-    return response.headers.get('set-cookie')?.split(';')[0] ?? '';
-  };
-  const [owner, finder, outsider] = await Promise.all([open(), open(), open()]);
-  const post = (cookie: string, body: object, site = origin): Promise<Response> => api(new Request(`${origin}/api/cases`, {
-    method: 'POST', headers: { cookie, origin: site, 'content-type': 'application/json' }, body: JSON.stringify(body),
-  }));
-  const get = async (cookie: string) => {
-    const response = await api(new Request(`${origin}/api/cases`, { headers: { cookie } }));
-    return snapshotSchema.parse(await response.json());
-  };
-  expect((await post(owner, {}, 'https://offsite.test')).status).toBe(403);
+  const app = createApp({
+    service, origin, skipRateLimit: true,
+    verifyToken: async (token) => ({ uid: token, admin: false }),
+  });
+
+  const offsite = await request(app).post('/api/cases').set('Authorization', 'Bearer owner').set('Origin', 'https://offsite.test').send({});
+  expect(offsite.status).toBe(403);
+
   const lostBody = { kind: 'lost', input: { ...details, lossWindow: { start: now - 180_000, end: now - 120_000 } }, photo };
   const foundBody = { kind: 'found', input: { ...details, foundAt: now - 60_000 }, photo };
-  const first = await post(owner, lostBody);
+  const first = await request(app).post('/api/cases').set('Authorization', 'Bearer owner').set('Origin', origin).send(lostBody);
   expect(first.status).toBe(202);
-  const lost = caseSummarySchema.parse(await first.json());
+  const lost = caseSummarySchema.parse(first.body);
   await service.idle();
-  const second = await post(finder, foundBody);
-  const found = caseSummarySchema.parse(await second.json());
+
+  const second = await request(app).post('/api/cases').set('Authorization', 'Bearer finder').set('Origin', origin).send(foundBody);
+  const found = caseSummarySchema.parse(second.body);
   expect(found.phase).toBe('processing');
   await service.idle();
 
-  const finderView = await get(finder);
-  const ownerView = await get(owner);
-  const publicView = await get(outsider);
+  const getView = async (token: string) => snapshotSchema.parse((await request(app).get('/api/cases').set('Authorization', `Bearer ${token}`)).body);
+  const [finderView, ownerView, publicView] = await Promise.all([getView('finder'), getView('owner'), getView('outsider')]);
   const evidence = publicView.cases.find(({ id }) => id === found.id)?.evidence;
   expect(evidence?.alt).toMatch(/Redacted evidence/);
-  const image = await api(new Request(`${origin}${evidence?.url}`));
-  expect(image.headers.get('content-type')).toBe('image/png');
-  const derivative = PNG.sync.read(Buffer.from(await image.arrayBuffer()));
+
+  const image = await request(app).get(evidence?.url ?? '').responseType('blob');
+  expect(image.headers['content-type']).toBe('image/png');
+  const derivative = PNG.sync.read(image.body as Buffer);
   expect(derivative.data[(20 * 64 + 20) * 4]).toBe(59);
   expect(derivative.data[(63 * 64 + 63) * 4]).toBe(255);
+
   const starts = finderView.events.filter((entry) => entry.type === 'step_started').reverse();
   expect(starts.map(({ agent }) => agent)).toEqual(['intake', 'redactor', 'matcher', 'notifier']);
   expect(ownerView.matches[lost.id]?.some(({ relatedCase }) => relatedCase.id === found.id)).toBe(true);
@@ -93,14 +87,14 @@ it('publishes only a derivative and grants match reasons and alerts to participa
 
 it('keeps a found photo private when redaction output is malformed', async () => {
   const gemini = createGemini({
-    transport: async (request) => JSON.stringify(JSON.stringify(request.config?.responseSchema).includes("\"clues\"")
+    transport: async (req) => JSON.stringify(JSON.stringify(req.config?.responseSchema).includes('"clues"')
       ? { clues: [{ kind: 'sticker', box: [400, 300, 200, 500], description: 'Private detail' }] }
       : attributes),
   });
   const service = createCaseService(gemini, () => now);
   const found = service.submit('pilot-viewer', { kind: 'found', input: { ...details, foundAt: now - 60_000 }, photo });
   await service.idle();
-  expect(service.publicEvidence(found.id)).toBeUndefined();
+  expect((await service.publicEvidence(found.id)).bytes).toBeUndefined();
   expect(service.snapshot('public').cases.some(({ id }) => id === found.id)).toBe(false);
   const own = service.snapshot('pilot-viewer');
   expect(own.cases.find(({ id }) => id === found.id)?.phase).toBe('failed');

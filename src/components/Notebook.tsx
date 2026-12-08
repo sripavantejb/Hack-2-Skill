@@ -1,5 +1,6 @@
-import { Bell, BookOpen, Crosshair, FileText, Fingerprint, ShieldCheck } from 'lucide-react';
+import { memo } from 'react';
 import type { ReactElement } from 'react';
+import { Bell, BookOpen, Crosshair, FileText, Fingerprint, ShieldCheck } from 'lucide-react';
 import type { CaseEvent } from '../domain/types';
 import { campusDate } from './caseFormat';
 
@@ -9,7 +10,7 @@ const agentIcon: Record<CaseEvent['agent'], typeof FileText> = {
 };
 
 /** Streams the latest agent update to assistive technology and renders the full case timeline. */
-export function Notebook({ events }: { events: readonly CaseEvent[] }): ReactElement {
+export const Notebook = memo(function Notebook({ events }: { events: readonly CaseEvent[] }): ReactElement {
   const latest = events[0];
   return (
     <section className="notebook" aria-labelledby="notebook-title">
@@ -36,4 +37,4 @@ export function Notebook({ events }: { events: readonly CaseEvent[] }): ReactEle
       )}
     </section>
   );
-}
+});

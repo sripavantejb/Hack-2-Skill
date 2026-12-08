@@ -61,7 +61,7 @@ export async function encodeEvidence(file: File): Promise<string> {
 
 async function openEvidence(file: File): Promise<ImageBitmap> {
   if (!imageInputSchema.safeParse(file).success) {
-    throw new ReportSubmissionError('Choose a JPEG, PNG or WebP photo up to 8 MB.');
+    throw new ReportSubmissionError('Choose a JPEG, PNG or WebP photo up to 5 MB.');
   }
   const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
   if (!matchesMime(header, file.type)) throw new ReportSubmissionError('The selected photo does not match its file type.');

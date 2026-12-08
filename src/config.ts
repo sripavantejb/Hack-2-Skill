@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { CampusLocation } from './domain/types';
+import { CAMPUS_CENTER, CAMPUS_LOCATIONS, CAMPUS_RADIUS_METERS } from './domain/campusData';
 
 const campusName = z.string().trim().min(1).max(80).catch('Westbridge Campus');
 
@@ -10,19 +10,9 @@ export const config = {
   utcOffset: '+05:30',
 } as const;
 
-export const campusLocations = {
-  library: { name: 'Central Library', lat: 17.44548, lng: 78.35111 },
-  cafeteria: { name: 'Student Cafeteria', lat: 17.44391, lng: 78.34985 },
-  engineering: { name: 'Engineering Block', lat: 17.44630, lng: 78.35002 },
-  sports: { name: 'Sports Complex', lat: 17.44194, lng: 78.35270 },
-  auditorium: { name: 'Main Auditorium', lat: 17.44483, lng: 78.35237 },
-  gate: { name: 'North Gate', lat: 17.44811, lng: 78.35072 },
-  commons: { name: 'Student Commons', lat: 17.44491, lng: 78.35060 },
-  lab: { name: 'Innovation Lab', lat: 17.44677, lng: 78.35144 },
-} satisfies Record<string, CampusLocation>;
-
-export const campusCenter = { lat: 17.44548, lng: 78.35111 };
-export const campusRadiusMeters = 1500;
+export const campusLocations = CAMPUS_LOCATIONS;
+export const campusCenter = CAMPUS_CENTER;
+export const campusRadiusMeters = CAMPUS_RADIUS_METERS;
 
 export const prefersGoogleMap = typeof window !== 'undefined' && import.meta.env.VITE_MAP_PROVIDER === 'google';
 const mapsKeySchema = z.string().trim().regex(/^[A-Za-z0-9_-]{20,100}$/);

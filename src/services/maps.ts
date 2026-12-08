@@ -10,6 +10,7 @@ type MapsWindow = Window & {
 type Libraries = {
   map: google.maps.MapsLibrary;
   marker: google.maps.MarkerLibrary;
+  visualization?: google.maps.VisualizationLibrary;
 };
 export interface SearchPlace extends CampusLocation { id: string }
 
@@ -55,36 +56,49 @@ function load(): Promise<void> {
   return pending;
 }
 
-/** Lazily imports the platform map and advanced markers after loading the Google Maps script. */
+/** Lazily imports platform map, advanced markers, and optional heatmap visualization library. */
 export async function mapLibraries(): Promise<Libraries> {
   await load();
-  const [map, marker] = await Promise.all([
+  const [map, marker, visualization] = await Promise.all([
     google.maps.importLibrary('maps') as Promise<google.maps.MapsLibrary>,
     google.maps.importLibrary('marker') as Promise<google.maps.MarkerLibrary>,
+    google.maps.importLibrary('visualization').then((lib) => lib as google.maps.VisualizationLibrary).catch(() => undefined),
   ]);
-  return { map, marker };
+  return { map, marker, visualization };
 }
 
-/** Runs Google Places Text Search within the campus boundary and keeps only valid in-area results. */
+/** Geocodes typed campus place names via Google Geocoding and Places APIs within campus bounds. */
 export async function searchCampusPlaces(query: string): Promise<SearchPlace[]> {
   const textQuery = query.trim();
   if (textQuery.length < 2 || textQuery.length > 100) throw new Error('Enter a place name between 2 and 100 characters.');
   await load();
-  const { Place } = await google.maps.importLibrary('places') as google.maps.PlacesLibrary;
   const latitudeSpan = campusRadiusMeters / 110_500;
   const longitudeSpan = latitudeSpan / Math.cos(campusCenter.lat * Math.PI / 180);
-  const { places } = await Place.searchByText({
-    textQuery, fields: ['id', 'displayName', 'location'], maxResultCount: 6,
-    locationRestriction: {
-      north: campusCenter.lat + latitudeSpan, south: campusCenter.lat - latitudeSpan,
-      east: campusCenter.lng + longitudeSpan, west: campusCenter.lng - longitudeSpan,
-    }, region: 'in',
-  });
-  return places.flatMap((place) => {
+  const [{ Place }, geocoding] = await Promise.all([
+    google.maps.importLibrary('places') as Promise<google.maps.PlacesLibrary>,
+    google.maps.importLibrary('geocoding') as Promise<google.maps.GeocodingLibrary>,
+  ]);
+  const [placeResult, geoResult] = await Promise.all([
+    Place.searchByText({
+      textQuery, fields: ['id', 'displayName', 'location'], maxResultCount: 6,
+      locationRestriction: {
+        north: campusCenter.lat + latitudeSpan, south: campusCenter.lat - latitudeSpan,
+        east: campusCenter.lng + longitudeSpan, west: campusCenter.lng - longitudeSpan,
+      }, region: 'in',
+    }).catch(() => ({ places: [] })),
+    new geocoding.Geocoder().geocode({ address: textQuery, region: 'in' }).catch(() => ({ results: [] })),
+  ]);
+  const fromPlaces = placeResult.places.flatMap((place) => {
     const point = place.location?.toJSON();
     const parsed = campusLocationSchema.safeParse({ ...point, name: place.displayName?.slice(0, 90) });
     return parsed.success && place.id && isOnCampus(parsed.data) ? [{ ...parsed.data, id: place.id }] : [];
   });
+  const fromGeo = geoResult.results.flatMap((entry) => {
+    const point = entry.geometry.location.toJSON();
+    const parsed = campusLocationSchema.safeParse({ ...point, name: entry.formatted_address.slice(0, 90) });
+    return parsed.success && entry.place_id && isOnCampus(parsed.data) ? [{ ...parsed.data, id: `geo-${entry.place_id}` }] : [];
+  });
+  return [...new Map([...fromPlaces, ...fromGeo].map((item) => [item.id, item])).values()].slice(0, 6);
 }
 
 const coordinate = ({ lat, lng }: Point): string => `${lat},${lng}`;

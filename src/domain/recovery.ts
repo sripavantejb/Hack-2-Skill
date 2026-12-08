@@ -24,6 +24,7 @@ export const recoveryView = z.object({
   meeting: z.object({ name: z.string(), lat: z.number(), lng: z.number() }).optional(),
   code: recoveryCode.optional(),
   expiresAt: z.number().int().nonnegative().optional(),
+  badge: z.literal('Good Samaritan').optional(),
 }).strict();
 export type RecoveryView = z.infer<typeof recoveryView>;
 
