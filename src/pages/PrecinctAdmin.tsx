@@ -43,7 +43,7 @@ export function PrecinctAdmin(): ReactElement {
         <section className="recovery-card precinct-auth" aria-busy={busy}>
           <h2><LockKeyhole size={19} aria-hidden="true" />Admin access required</h2>
           <p>
-            {firebaseAuthConfigured
+            {firebaseAuthConfigured()
               ? 'Sign in with a Google account holding the server-assigned `admin` custom claim.'
               : 'This route requires server-verified admin privileges (grant via scripts/setAdminClaim.ts).'}
           </p>
@@ -51,7 +51,7 @@ export function PrecinctAdmin(): ReactElement {
             <button type="button" className="button button-primary" disabled={busy} onClick={() => { void loadPrecinct(false); }}>
               {busy ? 'Checking access…' : 'Verify admin access'}
             </button>
-            {!firebaseAuthConfigured && (
+            {!firebaseAuthConfigured() && (
               <button type="button" className="button button-neutral" disabled={busy} onClick={() => { void loadPrecinct(true); }}>
                 Demo admin preview
               </button>

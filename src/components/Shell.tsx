@@ -57,7 +57,7 @@ export function Shell(): ReactElement {
         <header className="topbar">
           <span><Radar size={17} aria-hidden="true" />Campus Lost &amp; Found</span>
           <div className="flex items-center gap-3">
-            {firebaseAuthConfigured && (
+            {firebaseAuthConfigured() && (
               user ? (
                 <button type="button" className="button button-neutral" onClick={() => { void signOutGoogle(); }}>
                   <LogOut size={16} aria-hidden="true" />Sign out ({user.displayName})

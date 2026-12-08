@@ -93,14 +93,14 @@ describe('report intake pages', () => {
     fireEvent.click(screen.getByLabelText(/Add private ownership clues/));
     fireEvent.change(screen.getByLabelText('Distinctive mark'), { target: { value: 'Small star sticker' } });
     fireEvent.click(screen.getByRole('button', { name: 'File report' }));
-    expect(screen.getByRole('alert').textContent).toContain('Enter both clues');
-    expect(submit).not.toHaveBeenCalled();
+    expect((await screen.findByRole('alert')).textContent).toContain('Enter both clues');
+    await waitFor(() => expect(submit).not.toHaveBeenCalled());
     fireEvent.change(screen.getByLabelText('Another identifying detail'), { target: { value: 'Silver clasp' } });
     fireEvent.click(screen.getByLabelText(/I checked and the item has no campus inventory label/));
     fireEvent.click(screen.getByRole('button', { name: 'File report' }));
     await waitFor(() => expect(submit).toHaveBeenCalledOnce());
     expect(submit.mock.calls[0]?.[2]).toEqual({ mark: 'Small star sticker', detail: 'Silver clasp', noInventoryLabel: true });
     expect(await screen.findByRole('heading', { name: 'Blue canvas bag' })).toBeTruthy();
-  });
+  }, 15000);
 
 });

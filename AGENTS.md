@@ -1,58 +1,73 @@
-# AGENTS.md — Sherlost: The Lost & Found Detective
+# AGENTS.md — Sherlost
 
-## Mission
-AI-powered campus Lost & Found. Matches lost and found reports using images,
-descriptions, timestamps and locations; verifies ownership with questions about
-hidden ("redacted") evidence plus a decoy question; notifies users; and closes
-cases with a one-time secure handover token. Runs as a multi-agent pipeline.
-
-This repository is scored by an AI evaluator on: Code Quality, Security,
-Efficiency, Testing, Accessibility, Problem Alignment, Google Services.
-Every change must keep all seven strong.
+Campus lost-and-found. Express serves the Vite client and the API. Gemini agents run when `GEMINI_API_KEY` is set. Otherwise the local fallback agents run.
 
 ## Stack
-- TypeScript (strict) everywhere, Node 20
-- Client: React 18 + Vite + Tailwind (src/client)
-- Server: Express (src/server), serves the built client in production
-- Shared: types + Zod schemas (src/shared)
-- Google: Gemini API (@google/genai), Firestore + Cloud Storage via
-  firebase-admin, Firebase Auth (ID tokens verified on server),
-  Google Maps JS API, Secret Manager, Cloud Run
-- Tests: Vitest (unit), Supertest (API), React Testing Library, Playwright + axe (e2e)
 
-## Structure
-src/shared/       types.ts, schemas.ts (Zod) — used by client and server
-src/server/
-  domain/         PURE logic, no I/O: scoring, geo, time, claimPolicy, handoverToken
-  agents/         intake, redactor, matcher, interrogator, notifier, handover, coordinator
-  services/       gemini.ts, fakeGemini.ts, repository.ts (interface),
-                  firestoreRepository.ts, memoryRepository.ts, storage.ts, imageRedaction.ts
-  routes/         thin Express routers; validate with Zod, call coordinator/agents
-  middleware/     auth, rateLimit, errorHandler, security headers
-  app.ts, index.ts
-src/client/       pages/, components/, hooks/, api/ (typed fetch client)
-tests/            unit + API tests, fixtures/
-e2e/              Playwright specs, one per workflow
-docs/             ARCHITECTURE, PROBLEM_ALIGNMENT, SECURITY, ACCESSIBILITY,
-                  GOOGLE_SERVICES, TESTING, workflows/
+- TypeScript (strict), Node 20.19+ or 22.12+
+- Client: React 18, Vite, Tailwind in `src/components`, `src/pages`, and `src/main.tsx`
+- Server: Express 5 (`src/server/app.ts`, `src/server/start.ts`), port **8080**
+- Shared validation: Zod in `src/domain`
+- Production (`TEST_MODE=false`, `STORE=firestore`): Firestore, Cloud Storage, Firebase Auth ID tokens, Secret Manager for `GEMINI_API_KEY`, `FIREBASE_SERVICE_ACCOUNT`, and `SHERLOST_COOKIE_SECRET`
+- `TEST_MODE=true`: in-memory cases, in-memory images, signed test sessions, no cloud credentials
+- Gemini models: `src/server/config/models.ts`
+- Maps: `GET /api/client-config` supplies the browser key and provider; otherwise OpenStreetMap
+- Tests: Vitest and React Testing Library. `npm run test:coverage` requires 90% lines in `src/domain` and `src/agents`
 
-## Rules
-- No `any`. Explicit return types on exports. JSDoc on every export.
-- domain/ never imports from services/, routes/ or client.
-- All external input (HTTP bodies, uploads, Gemini output) is validated with Zod.
-- Secrets only from environment variables. Never commit keys. Never log secrets.
-- Secret clues and audit logs are server-only; no API response may contain clue text.
-- Gemini is called once per item at intake; results are stored, never recomputed.
-- Files stay under ~200 lines; functions small and single-purpose.
-- No console.log; use the logger.
-- Every new feature ships with tests. Keep coverage >= 80% for domain/ and agents/.
-- Accessibility: semantic HTML, labelled inputs, keyboard navigation,
-  aria-live for async updates, WCAG AA contrast.
+## Tree
+
+```
+src/domain/        pure scoring, geo, time, claim policy, handover token, Zod schemas
+src/agents/        Gemini agents and local fallbacks
+src/services/      Gemini adapter, repositories, recovery workflow, image redaction
+src/server/        Express app, routes, Firestore, Storage, auth, secrets
+src/components/    React UI
+src/pages/         routes: desk, report-lost, report-found, cases, recover, map, search, alerts, precinct
+src/hooks/
+tests/             Vitest
+scripts/setAdminClaim.ts
+.github/workflows/verify.yml
+```
+
+`src/domain` does not import `src/services` or `src/server`. HTTP bodies and Gemini JSON are parsed with Zod. Secrets come from the environment or Secret Manager and are not returned by the API. Clue text stays on the server.
+
+## Agents
+
+| File | What it does | Model |
+| --- | --- | --- |
+| `intakeAgent.ts` | Attributes, terms, embedding; separate alt text | Reasoning for attributes, light for alt text, embedding models for vectors |
+| `redactorAgent.ts` | Clue boxes, then blur | Reasoning |
+| `matcherAgent.ts` | Semantic description scores, then `scoreMatch` | Reasoning |
+| `notifierAgent.ts` | In-app match and handover alerts | None |
+| `coordinator.ts` | intake → redactor (found photos) → matcher → notifier | Through the agents above |
+| `interrogatorAgent.ts` | Two clue questions, one decoy, grading | Reasoning, or deterministic grading with no client |
+| `itineraryAgent.ts` | Day notes to campus stops | Reasoning, or keyword landmarks |
+| `precinctAgent.ts` | Weekly hotspot insight | Light, or a count template |
+| `webSearchAgent.ts` | Grounded public answer | Reasoning + Google Search |
+| `localIntake.ts` | Category, description terms, colour histogram | None |
+| `localMatcher.ts` | `scoreMatch` without a semantic score | None |
+| `localCoordinator.ts` | Keyless intake, match, and notify plan | None |
+| `agentSchemas.ts` | Gemini response schema helpers | None |
+
+`caseService.ts` calls `coordinator` when Gemini exists and `localCoordinator` when it does not.
+
+## Match and handover
+
+Weights: visual 0.35, description 0.25, location 0.20, time 0.20. Minimum 0.60. Same category, and the found time must be after the loss window.
+
+Handover codes are 32 random bytes. The server stores the SHA-256 digest. TTL is 48 hours (`HANDOVER_TOKEN_POLICY` in `src/domain/handoverToken.ts`). Redeem sets `redeemedAt` once. Issuing again replaces the previous digest.
 
 ## Commands
-npm run dev | build | start | typecheck | lint | format:check
-npm test | test:coverage | test:e2e
 
-## Definition of done (run before finishing any task)
-npm run typecheck && npm run lint && npm test
-All must pass. Fix failures before reporting the task complete.
+```sh
+npm run dev
+npm run build
+npm start
+npm run typecheck
+npm run lint
+npm test
+npm run test:coverage
+npm run check
+```
+
+CI (`.github/workflows/verify.yml`) sets `TEST_MODE=true` and `STORE=memory`, then runs `npm run check`. It does not use secrets.

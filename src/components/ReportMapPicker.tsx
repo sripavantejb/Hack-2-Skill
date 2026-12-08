@@ -47,7 +47,7 @@ export function ReportMapPicker({ selected, route, onSelect }: PickerProps): Rea
     setBusy(true);
     setStatus('Searching campus places…');
     try {
-      const { places, networkUnavailable } = usingGoogleMaps
+      const { places, networkUnavailable } = usingGoogleMaps()
         ? { places: await searchCampusPlaces(query), networkUnavailable: false }
         : await searchOsmPlaces(query);
       if (current !== request.current) return;
@@ -87,10 +87,10 @@ export function ReportMapPicker({ selected, route, onSelect }: PickerProps): Rea
           <MapPin size={15} aria-hidden="true" />{place.name}
         </button>
       </li>)}</ul>
-      <p className="hint">{usingGoogleMaps ? 'Place results from Google Maps' : 'Saved landmarks and OpenStreetMap places'}</p>
+      <p className="hint">{usingGoogleMaps() ? 'Place results from Google Maps' : 'Saved landmarks and OpenStreetMap places'}</p>
     </div>}
     {end && <a className="outbound-link"
-      href={usingGoogleMaps ? directionsUrl(end, start, path.slice(1, -1)) : osmDirectionsUrl(end, start)}
-      target="_blank" rel="noreferrer">{start ? (path.length > 2 && !usingGoogleMaps ? 'Open walking directions from first to last stop' : 'Open walking directions') : 'Open selected place'} in {usingGoogleMaps ? 'Google Maps' : 'OpenStreetMap'}</a>}
+      href={usingGoogleMaps() ? directionsUrl(end, start, path.slice(1, -1)) : osmDirectionsUrl(end, start)}
+      target="_blank" rel="noreferrer">{start ? (path.length > 2 && !usingGoogleMaps() ? 'Open walking directions from first to last stop' : 'Open walking directions') : 'Open selected place'} in {usingGoogleMaps() ? 'Google Maps' : 'OpenStreetMap'}</a>}
   </div>;
 }

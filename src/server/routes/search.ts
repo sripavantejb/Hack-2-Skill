@@ -14,7 +14,7 @@ export function createSearchRouter(options: {
   searchLimiter: express.RequestHandler;
 }): Router {
   const router = Router();
-  router.post('/web-search', options.requireAuth, options.searchLimiter, async (req: RequestWithUser, res, next) => {
+  router.post('/web-search', options.requireAuth, options.searchLimiter, async (req: RequestWithUser, res) => {
     try {
       emptyQuery.parse(req.query);
       if (!options.search) {

@@ -65,6 +65,7 @@ export async function generateChallenge(
         JSON.stringify([{ kind: first.kind, answer: first.answer }, { kind: second.kind, answer: second.answer }]),
       ].join('\n'),
       schema: questionSet,
+      tier: 'reasoning',
       responseSchema: objectSchema({
         clueQuestions: { ...arraySchema(stringField, 2), minItems: '2' },
         decoyQuestion: { type: Type.STRING },
@@ -105,6 +106,7 @@ export async function gradeAnswers(
         JSON.stringify(items),
       ].join('\n'),
       schema: gradeSet,
+      tier: 'reasoning',
       responseSchema: objectSchema({ verdicts: { ...arraySchema({ type: Type.BOOLEAN }, 3), minItems: '3' } }),
     });
     return result.verdicts.every(Boolean);

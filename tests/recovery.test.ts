@@ -21,7 +21,7 @@ async function setup() {
     service, origin, skipRateLimit: true,
     verifyToken: async (token) => ({ uid: token, admin: false }),
   });
-  const post = (token: string, path: string, body: unknown, site = origin) =>
+  const post = (token: string, path: string, body: object, site = origin) =>
     request(app).post(`/api/${path}`).set('Authorization', `Bearer ${token}`).set('Origin', site).send(body);
   const snapshot = (token: string) =>
     request(app).get('/api/cases').set('Authorization', `Bearer ${token}`);

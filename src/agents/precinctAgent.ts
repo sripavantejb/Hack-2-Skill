@@ -29,6 +29,7 @@ export async function generatePrecinctInsight(metrics: PrecinctMetrics, gemini?:
       ].join('\n'),
       schema: insightSchema,
       responseSchema: objectSchema({ summary: { type: Type.STRING } }),
+      tier: 'light',
     });
     return result.summary;
   } catch {

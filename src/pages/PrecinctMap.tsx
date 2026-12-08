@@ -53,13 +53,13 @@ export function PrecinctMap(): ReactElement {
       <h2 id="landmarks-title">Campus locations</h2>
       <ul>{pins.map((pin) => <li key={pin.id}>
         <span><strong>{pin.name}</strong><small>{pin.count} {pin.count === 1 ? 'report' : 'reports'}</small></span>
-        <a className="outbound-link" href={usingGoogleMaps ? directionsUrl(pin, origin) : osmDirectionsUrl(pin, origin)}
+        <a className="outbound-link" href={usingGoogleMaps() ? directionsUrl(pin, origin) : osmDirectionsUrl(pin, origin)}
           target="_blank" rel="noreferrer"
-          aria-label={`${origin || usingGoogleMaps ? 'Walking directions to' : 'Open map for'} ${pin.name}`}>
-          {origin || usingGoogleMaps ? 'Directions' : 'Open map'}</a>
+          aria-label={`${origin || usingGoogleMaps() ? 'Walking directions to' : 'Open map for'} ${pin.name}`}>
+          {origin || usingGoogleMaps() ? 'Directions' : 'Open map'}</a>
       </li>)}</ul>
     </section>
-    {!usingGoogleMaps && <a className="outbound-link" href="https://www.openstreetmap.org/fixthemap"
+    {!usingGoogleMaps() && <a className="outbound-link" href="https://www.openstreetmap.org/fixthemap"
       target="_blank" rel="noreferrer">Report a map issue</a>}
   </div>;
 }

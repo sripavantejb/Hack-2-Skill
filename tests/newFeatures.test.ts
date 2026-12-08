@@ -14,15 +14,22 @@ import { precinctSchema } from '../src/services/caseSnapshot';
 import { createGemini } from '../src/services/gemini';
 
 const now = Date.UTC(2026, 11, 8, 10);
+const REASONING_MODEL = 'gemini-3.7-flash';
+const LIGHT_MODEL = 'gemini-3.5-flash-lite';
 const origin = 'https://sherlost.test';
 const png = PNG.sync.write({ width: 64, height: 64, data: Buffer.alloc(64 * 64 * 4, 255) }).toString('base64');
 
 function mockGeminiForFullPipeline() {
   return createGemini({
+    model: REASONING_MODEL,
+    lightModel: LIGHT_MODEL,
     transport: async (req) => {
       const contents = req.contents;
       const prompt = (Array.isArray(contents) && typeof contents[0] === 'object' && contents[0] && 'parts' in contents[0]
         ? (contents[0].parts as { text?: string }[])[0]?.text : '') ?? '';
+      const light = prompt.startsWith('Write a concise visual alt') || prompt.startsWith('Write one concise, practical');
+      expect(req.model).toBe(light ? LIGHT_MODEL : REASONING_MODEL);
+      if (prompt.startsWith('Write a concise visual alt')) return JSON.stringify({ altText: 'Black wireless headphones' });
       if (prompt.startsWith('Locate all')) {
         return JSON.stringify({
           clues: [
@@ -63,7 +70,7 @@ function mockGeminiForFullPipeline() {
       }
       return JSON.stringify({
         category: 'Electronics', brand: 'Sony', colour: 'black',
-        distinguishingFeatures: ['Foldable frame'], visibleText: '', condition: 'Good', altText: 'Black wireless headphones',
+        distinguishingFeatures: ['Foldable frame'], visibleText: '', condition: 'Good',
       });
     },
     embedTransport: async (model) => model === 'gemini-embedding-2-preview' ? [0.6, 0.8] : [0.5, 0.5],

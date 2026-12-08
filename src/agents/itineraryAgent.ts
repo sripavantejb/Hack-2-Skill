@@ -38,6 +38,7 @@ export async function parseItinerary(notes: string, gemini?: Gemini): Promise<It
           cleaned,
         ].join('\n'),
         schema: stopSchema,
+        tier: 'reasoning',
         responseSchema: objectSchema({
           stops: arraySchema(objectSchema({
             landmarkKey: { type: Type.STRING, enum: landmarks.map(([key]) => key) },

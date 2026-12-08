@@ -15,21 +15,33 @@ const details = {
   title: 'Folding headphones', description: 'Matte black over ear headphones with a folding shell',
   category: 'Electronics', location: campusLocations.library,
 };
+const REASONING_MODEL = 'gemini-3.7-flash';
+const LIGHT_MODEL = 'gemini-3.5-flash-lite';
 const attributes = {
   category: 'Electronics', brand: '', colour: 'black', distinguishingFeatures: ['Folding shell'],
-  visibleText: '', condition: 'Used', altText: 'Black folding headphones',
+  visibleText: '', condition: 'Used',
 };
+const altText = { altText: 'Black folding headphones' };
+
+function expectModel(model: string, prompt: string): void {
+  const light = prompt.startsWith('Write a concise visual alt');
+  expect(model).toBe(light ? LIGHT_MODEL : REASONING_MODEL);
+}
 const photo = PNG.sync.write({ width: 64, height: 64, data: Buffer.alloc(64 * 64 * 4, 255) }).toString('base64');
 
 it('publishes only a derivative and grants match reasons and alerts to participants', async () => {
   let matchCalls = 0;
   const gemini = createGemini({
+    model: REASONING_MODEL,
+    lightModel: LIGHT_MODEL,
     transport: async (req) => {
       const contents = req.contents;
       if (!Array.isArray(contents)) throw new Error('Expected message parts.');
       const source = contents[0];
       if (!source || typeof source !== 'object' || !('parts' in source)) throw new Error('Missing message parts.');
       const prompt = source.parts?.[0]?.text ?? '';
+      expectModel(req.model, prompt);
+      if (prompt.startsWith('Write a concise visual alt')) return JSON.stringify(altText);
       if (prompt.startsWith('Locate all')) {
         return JSON.stringify({ clues: [{ kind: 'sticker', box: [200, 200, 500, 500], description: 'Purple ZXQ sticker' }] });
       }
@@ -87,9 +99,18 @@ it('publishes only a derivative and grants match reasons and alerts to participa
 
 it('keeps a found photo private when redaction output is malformed', async () => {
   const gemini = createGemini({
-    transport: async (req) => JSON.stringify(JSON.stringify(req.config?.responseSchema).includes('"clues"')
-      ? { clues: [{ kind: 'sticker', box: [400, 300, 200, 500], description: 'Private detail' }] }
-      : attributes),
+    model: REASONING_MODEL,
+    lightModel: LIGHT_MODEL,
+    transport: async (req) => {
+      const contents = req.contents;
+      const prompt = Array.isArray(contents) && typeof contents[0] === 'object' && contents[0] && 'parts' in contents[0]
+        ? (contents[0].parts?.[0]?.text ?? '') : '';
+      expectModel(req.model, prompt);
+      if (prompt.startsWith('Write a concise visual alt')) return JSON.stringify(altText);
+      return JSON.stringify(JSON.stringify(req.config?.responseSchema).includes('"clues"')
+        ? { clues: [{ kind: 'sticker', box: [400, 300, 200, 500], description: 'Private detail' }] }
+        : attributes);
+    },
   });
   const service = createCaseService(gemini, () => now);
   const found = service.submit('pilot-viewer', { kind: 'found', input: { ...details, foundAt: now - 60_000 }, photo });

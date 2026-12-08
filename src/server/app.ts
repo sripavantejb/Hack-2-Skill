@@ -8,6 +8,7 @@ import helmet from 'helmet';
 import type { ItineraryStop } from '../domain/types';
 import type { WebSearchResult } from '../domain/webSearch';
 import type { CaseService } from './caseService';
+import { readPublicClientConfig } from './config/clientConfig';
 import { createAuthMiddleware } from './middleware/auth';
 import type { VerifyTokenFn } from './middleware/auth';
 import { errorHandler } from './middleware/errorHandler';
@@ -95,6 +96,10 @@ export function createApp(options: AppOptions): Express {
     cookieSecret: options.cookieSecret ?? randomBytes(32),
     testMode: Boolean(options.testMode),
     origin: options.origin,
+  });
+
+  app.get('/api/client-config', (_req, res) => {
+    res.json(readPublicClientConfig());
   });
 
   app.get('/api/health', (_req, res) => {

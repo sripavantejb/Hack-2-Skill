@@ -4,7 +4,11 @@ import { ReportSubmissionError } from '../../services/reportSubmissionError';
 import { log } from '../logger';
 
 /** Central error handler returning safe JSON error payloads without leaking stack traces. */
-export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction): void {
+export function errorHandler(err: unknown, req: Request, res: Response, next: NextFunction): void {
+  if (res.headersSent) {
+    next(err);
+    return;
+  }
   if (err instanceof SyntaxError && 'body' in err) {
     res.status(400).json({ message: 'The request body could not be parsed as JSON.' });
     return;

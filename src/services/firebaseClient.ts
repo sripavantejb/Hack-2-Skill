@@ -2,6 +2,7 @@ import { initializeApp, getApps, getApp } from 'firebase/app';
 import type { FirebaseApp } from 'firebase/app';
 import { GoogleAuthProvider, getAuth, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import type { User } from 'firebase/auth';
+import { readRuntimePublicConfig } from './publicRuntime';
 
 export interface AuthSessionUser {
   readonly uid: string;
@@ -10,18 +11,16 @@ export interface AuthSessionUser {
   readonly isAdmin: boolean;
 }
 
-const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY as string | undefined,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined,
-};
-
-export const firebaseAuthConfigured = Boolean(firebaseConfig.apiKey && firebaseConfig.authDomain && firebaseConfig.projectId);
+/** Reports whether the fetched public config includes a complete Firebase web app. */
+export function firebaseAuthConfigured(): boolean {
+  return readRuntimePublicConfig().firebase !== null;
+}
 
 let cachedApp: FirebaseApp | undefined;
 function getFirebaseApp(): FirebaseApp | undefined {
-  if (!firebaseAuthConfigured) return undefined;
-  cachedApp ??= getApps()[0] ?? initializeApp(firebaseConfig);
+  const firebase = readRuntimePublicConfig().firebase;
+  if (!firebase) return undefined;
+  cachedApp ??= getApps()[0] ?? initializeApp(firebase);
   return cachedApp ?? getApp();
 }
 

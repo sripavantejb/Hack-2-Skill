@@ -40,7 +40,7 @@ export async function run(gemini: Gemini, report: Report, opposite: readonly Rep
           id: other.id, attributes: describe(other.attributes),
         })) }),
       ].join('\n'),
-      schema, responseSchema: wire,
+      schema, responseSchema: wire, tier: 'reasoning',
     });
     const scores = new Map(result.scores.map(({ id, similarity }) => [id, similarity]));
     for (const { lost, found, other } of batch) {

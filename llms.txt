@@ -1,0 +1,41 @@
+# Sherlost
+
+Campus lost-and-found. Express on port 8080, Firestore and Firebase Auth in production, in-memory when TEST_MODE=true.
+
+## Key files
+
+- src/server/start.ts: Boots Express, chooses Firestore or memory, and loads secrets.
+- src/server/app.ts: Security headers, rate limits, routes, and GET /api/client-config.
+- src/server/config/models.ts: Reasoning, light, and embedding Gemini model ids.
+- src/server/config/clientConfig.ts: Public Firebase web config and Maps browser key only.
+- src/server/config/secrets.ts: Env vars, then Secret Manager in production.
+- src/server/caseService.ts: Submits reports through the Gemini coordinator or the local fallback.
+- src/server/firestoreStore.ts: Firestore persistence for cases, clues, and handover records.
+- src/server/storage.ts: Private original PNGs and signed redacted URLs in Cloud Storage.
+- src/server/firebaseAdmin.ts: Firebase Admin app, Auth, Firestore, and Storage.
+- src/server/middleware/auth.ts: Verifies Firebase ID tokens and the admin custom claim.
+- src/services/gemini.ts: generateContent, embeddings, and the light versus reasoning tier.
+- src/services/recoveryWorkflow.ts: Clue check, 48-hour single-use code, and pickup confirmation.
+- src/services/imageRedaction.ts: PNG checks and clue-box blur.
+- src/services/publicRuntime.ts: Applies the fetched public config before render.
+- src/services/firebaseClient.ts: Google sign-in using the runtime Firebase web config.
+- src/domain/scoring.ts: Match weights, 0.60 threshold, and embedding cosine similarity.
+- src/domain/handoverToken.ts: 32-byte code, SHA-256 digest, 48-hour TTL, single redeem.
+- src/domain/claimPolicy.ts: Two attempts, 30-minute lockout, suspicious-claim rule.
+- src/domain/clientConfig.ts: Zod schema for the public client config response.
+- src/agents/intakeAgent.ts: Reasoning-model attributes and light-model alt text.
+- src/agents/redactorAgent.ts: Finds secret clue boxes with the reasoning model.
+- src/agents/matcherAgent.ts: Semantic scores with the reasoning model.
+- src/agents/notifierAgent.ts: In-app notifications, no model call.
+- src/agents/coordinator.ts: Runs intake, redactor, matcher, and notifier in order.
+- src/agents/interrogatorAgent.ts: Two clue questions, one decoy, reasoning-model grading.
+- src/agents/itineraryAgent.ts: Day notes to campus stops with the reasoning model.
+- src/agents/precinctAgent.ts: Weekly insight with the light model.
+- src/agents/webSearchAgent.ts: Google Search grounded answers.
+- src/agents/localIntake.ts: Keyless attributes and colour histogram.
+- src/agents/localMatcher.ts: Keyless scoreMatch.
+- src/agents/localCoordinator.ts: Keyless intake, match, and notify plan.
+- src/main.tsx: Fetches /api/client-config, then mounts the React app.
+- src/config.ts: Campus constants and the runtime Maps key.
+- Dockerfile: Production image. Runtime env, no client build args.
+- .github/workflows/verify.yml: CI with TEST_MODE=true and no secrets.

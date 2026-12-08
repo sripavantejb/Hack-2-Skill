@@ -1,99 +1,89 @@
 # Sherlost — The Lost & Found Detective
 
-Sherlost connects campus lost and found reports. The case desk starts with six found items and four lost reports on the fictional Westbridge Campus. A report opens a case file with its investigation timeline and ranked matches. Matched participants can verify ownership and confirm pickup with an expiring code.
+Sherlost matches campus lost and found reports, checks ownership with hidden clues plus one decoy, notifies the two participants in the app, and closes the case with a 48-hour single-use handover code.
 
-## Judge walkthrough
+## Problem alignment
 
-1. Start the demo and select **Try the sample case** on the case desk.
-2. Open **Verify ownership** and expand **Sample answers for the demo**.
-3. Verify ownership, get a pickup code, then enter it under **Confirm pickup**.
-4. Open the recovered case and review its investigation notebook.
+| Problem-statement clause | File | Test |
+| --- | --- | --- |
+| Images | `src/agents/intakeAgent.ts`, `src/agents/redactorAgent.ts`, `src/services/imageRedaction.ts` | `tests/agentWorkflow.test.ts` |
+| Descriptions | `src/agents/intakeAgent.ts`, `src/domain/scoring.ts` | `tests/domain.test.ts`, `tests/agentWorkflow.test.ts` |
+| Timestamps | `src/domain/time.ts`, `src/domain/scoring.ts` | `tests/domain.test.ts`, `tests/reportForms.test.tsx` |
+| Locations | `src/domain/campus.ts`, `src/domain/geo.ts`, `src/domain/scoring.ts` | `tests/locationFlow.test.tsx`, `tests/domain.test.ts` |
+| Autonomous matching | `src/agents/matcherAgent.ts`, `src/agents/coordinator.ts`, `src/domain/scoring.ts` | `tests/agentWorkflow.test.ts`, `tests/newFeatures.test.ts` |
+| Ownership verification | `src/agents/interrogatorAgent.ts`, `src/services/recoveryWorkflow.ts` | `tests/recovery.test.ts`, `tests/newFeatures.test.ts` |
+| Notifications | `src/agents/notifierAgent.ts` | `tests/agentWorkflow.test.ts`, `tests/repository.test.ts` |
+| Recovery | `src/domain/handoverToken.ts`, `src/services/recoveryWorkflow.ts`, `src/components/QrCode.tsx` | `tests/recovery.test.ts`, `tests/precinctAndQr.test.tsx` |
+| Multi-agent workflow | `src/agents/coordinator.ts` | `tests/agentWorkflow.test.ts` |
 
-See [EVALUATION.md](EVALUATION.md) for the rubric, test evidence, and known limits.
+## Run
 
-## Run the demo
-
-Use Node.js 20.19+ or 22.12+.
+Node.js 20.19+ or 22.12+.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-The browser-local demo needs no credentials. It compares local photo colour profiles and item descriptions. It keeps original photos off case listings and resets when the page reloads. Use `VITE_STATIC_HOST=1 npm run build` for a static host without history-route rewrites.
+`npm run dev` is the Vite client only. With no API, the desk uses the in-memory repository in the browser.
 
-## Run the connected pilot
-
-The connected pilot can accept reports across browser sessions without a Gemini key. To enable Gemini analysis, photo redaction, and in-app web search, set `GEMINI_API_KEY` privately in the server environment or an untracked `.env` file. The default model is `gemini-3.8-flash` and can be changed with `GEMINI_MODEL`. The keyless server uses the local matching agents and keeps uploaded photos off public listings.
+The connected server:
 
 ```sh
 npm ci
 npm run build
-npm start
+TEST_MODE=true npm start
 ```
 
-Open http://127.0.0.1:4173. Use two separate browser sessions to try a lost report and a matching found report. The server assigns a signed participant session to each browser. The case file shows each completed or failed agent step as the browser fetches updates.
+Express listens on port **8080** (`PORT`, host `SHERLOST_HOST`, default `0.0.0.0`). `TEST_MODE=true` keeps cases, images, and sessions in memory and does not need Firebase, Gemini, or Secret Manager. `TEST_MODE=false` with `STORE=firestore` (the default) uses Firestore, Cloud Storage, and Firebase Auth.
 
-The Dockerfile packages the same Node server and UI. For an HTTPS deployment, configure the exact external origin via `SHERLOST_ORIGIN` and provide the Gemini key through the host's secrets configuration. Keep the pilot behind an authenticated access boundary. Its reports, original-image processing jobs, private clues, and participant sessions are process-local. Restarting the server clears that state. Use a single instance for this pilot.
+## Gemini
 
-Gemini, Firebase Auth, Firestore, Cloud Storage, and Google Maps are separate integration points. This pilot connects Gemini and uses its own session isolation and in-memory case store. A production campus rollout still needs durable storage, campus authentication, managed retention, and production traffic controls. The connected recovery flow uses private details provided by the finder, independent of the Gemini image pipeline. The finder confirms that the item has no campus inventory label before enabling the decoy question. The claimant answers all three questions and can issue a 15-minute pickup code after verification. Only the matched finder can redeem it. The server stores the code digest and marks both reports recovered after confirmation.
+Model ids are resolved in `src/server/config/models.ts`:
 
-To reproduce the connected flow, use two browser profiles. File a lost report in one and a found report in the other. Use matching item names, descriptions, categories, and campus locations. Set the found timestamp shortly after the loss window. Add two known private details and confirm the absent inventory label on the found form. In the owner profile open **Verify ownership**, answer both details and enter **No label**. Issue the code, then open **Manage pickup** in the finder profile and confirm it.
+| Role | Env | Default |
+| --- | --- | --- |
+| Reasoning | `REASONING_MODEL` or `GEMINI_MODEL` | `gemini-3.7-flash` |
+| Light | `LIGHT_MODEL` | `gemini-3.5-flash-lite` |
+| Embeddings | `EMBEDDING_MODEL` | `gemini-embedding-2-preview` |
+| Embedding fallback | `EMBEDDING_FALLBACK_MODEL` | `gemini-embedding-001` |
 
-## OpenStreetMap and live location
+`LIGHT_MODEL` writes the intake alt text and the precinct weekly insight. `REASONING_MODEL` handles intake attributes, the redactor, the matcher, the interrogator, and itinerary parsing. Web search uses the reasoning model with Google Search grounding. Set `GEMINI_API_KEY` in the environment or, in production, in Secret Manager (`gemini-api-key`). With no key, intake, matching, and notify use `localIntake`, `localMatcher`, and `localCoordinator`. That path does not redact photos or store image clues.
 
-OpenStreetMap is the default map provider and requires no API key. Campus Map shows aggregated lost-and-found locations, a density overlay, and a text directory. Reporters can select a campus landmark, drop a map pin, pick a search result, or tap **Use current location** for a one-time, campus-checked position fix. The reporting wizard shows the chosen place and time for review before filing. Lost reports accept an exact time or a time range and can include multiple ordered stops. The dashed line previews the entered route. Walking directions open in OpenStreetMap from the first stop to the final stop.
+Match weights in `src/domain/scoring.ts` are visual 0.35, description 0.25, location 0.20, time 0.20. The minimum score is 0.60.
 
-Device location works on HTTPS or localhost after permission is granted. The campus map displays GPS accuracy and follows the device while its live-location control is active. The report form takes a single position reading and shows the estimated accuracy next to the selected place. A report can save a fresh, accurate GPS fix after the reporter selects it. The server independently checks the campus boundary. Public cases show the nearest named campus landmark instead of the exact location. Walking directions use the origin and destination after the user opens the external link.
+## Auth, maps, and handover
 
-Place search uses Photon with campus bounds, explicit submission, and an in-tab cache. The public [OpenStreetMap tile service](https://operations.osmfoundation.org/policies/tiles/) and [Photon demo](https://github.com/komoot/photon#demo-server) are configured for a low-volume pilot. For a campus rollout, set `VITE_OSM_TILE_URL` and `VITE_OSM_SEARCH_URL` before building and set the matching `SHERLOST_MAP_TILE_ORIGIN` and `SHERLOST_MAP_SEARCH_ORIGIN` in the Node environment.
+Production API routes require a Firebase ID token. Admin precinct (`/precinct`) also requires the custom claim `admin` (`scripts/setAdminClaim.ts`). `GET /api/client-config` is public and returns only the Firebase web config (`apiKey`, `authDomain`, `projectId`, `appId`), the Maps browser key, and `provider` (`google` or `osm`). The client fetches that at startup, so the Docker image does not need those values as build args. Set `FIREBASE_WEB_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`, `FIREBASE_APP_ID`, `MAP_PROVIDER`, and `GOOGLE_MAPS_BROWSER_KEY` on the server. OpenStreetMap is used when the provider is not `google` or the browser key is absent.
 
-Google Maps is optional. Set `VITE_MAP_PROVIDER=google`, a referrer-restricted `VITE_GOOGLE_MAPS_API_KEY`, and a map ID before building. Enable Maps JavaScript API and Places API (New) on that key's project. Google place results stay on the Google map.
-
-## Web search
-
-The separate Web Search page accepts a query entered by the user. A Gemini-enabled server returns a Google Search-grounded summary and source links. The server validates payloads and applies per-session and global search limits. A keyless setup offers a direct Google results link. Private case records and GPS fixes are kept out of the search request.
-
-## Agent workflow
-
-| Agent | Responsibility |
-| --- | --- |
-| Intake | Extracts and caches category, brand, colour, features, visible text, condition, and model-generated alt text |
-| Redactor | Detects identifying features on found photos, removes their pixels, and saves clue descriptions separately |
-| Matcher | Filters candidates by category and chronology, sends stored attributes for semantic scores, and applies the weighted domain rules |
-| Notifier | Creates participant-scoped in-app alerts for qualifying pairs |
-| Coordinator | Executes the workflow in order, publishing timestamped case activity as each stage runs |
-| Interrogator and handover | Verify finder-entered private details and an absent-label question, then enforce role-specific pickup codes and record completion |
-
-The matcher uses visual similarity (35%), semantic description similarity (25%), campus location or route proximity (20%), and time plausibility (20%). The cutoff is 60%. Photos are never sent to the matcher. It uses the cached colour profile. Intake and redaction read the normalized evidence image during their respective initial steps.
-
-The case API never returns originals, model responses, claim answers, private descriptions, or representations of the secret clues. It publishes only the redacted PNG and a category-level alt label. The model-generated alt text stays private in case it names an identifying detail. A malformed redaction result fails the investigation and leaves the image unpublished.
-
-## Repository checks
-
-[AGENTS.md](AGENTS.md) records the engineering rules and target architecture. The
-current release uses the Node HTTP server and an in-memory repository. Express,
-Firebase Auth, Firestore, Cloud Storage, and the Cloud Run deployment are target
-integrations. The current automated checks use Vitest and React Testing Library
-with direct HTTP-handler tests. The formatter, coverage gate, and Playwright
-plus axe commands are still pending.
+Ownership checks ask two clue questions and one shuffled decoy. Two failures lock the claimant for 30 minutes. After a pass, the owner receives a 32-byte code and a QR code. The server stores only the SHA-256 digest. The code expires after **48 hours** and can be redeemed once. The finder confirms pickup at the nearest staffed campus desk and receives a Good Samaritan badge. Notifications are in-app on `/alerts`.
 
 ## Verify
 
 ```sh
-npm run check
+npm run typecheck
+npm run lint
+npm run test:coverage
+npm run build
 ```
 
-Tests cover the report forms, domain policies, Gemini response validation and retry, agent sequencing, participant isolation, and the redaction failure path. Gemini tests use an injected transport so they do not require a key or spend API quota.
+`npm run check` runs typecheck, lint, test, and build. Coverage gates are 90% lines for `src/domain` and `src/agents` only.
 
-### Runtime flow
+## Deploy to Cloud Run
 
-```mermaid
-flowchart TD
-  R["Filed report"] --> M["Analyze and rank matches"]
-  M --> A["Notify matched participants"]
-  A --> C["Verify ownership"]
-  C --> P["Issue a pickup code"]
-  P --> F["Finder confirms return"]
-  F --> D["Both cases marked recovered"]
+Build and deploy the `Dockerfile` (Node 22, `npm start`, port 8080). One image serves the API and the built client. Do not pass Firebase or Maps values as image build args; set them as runtime environment variables.
+
+```sh
+gcloud run deploy sherlost \
+  --source . \
+  --region REGION \
+  --port 8080 \
+  --set-env-vars STORE=firestore,TEST_MODE=false,SHERLOST_ORIGIN=https://YOUR-SERVICE-URL.run.app,FIREBASE_PROJECT_ID=PROJECT,FIREBASE_STORAGE_BUCKET=BUCKET,FIREBASE_WEB_API_KEY=WEB_KEY,FIREBASE_AUTH_DOMAIN=PROJECT.firebaseapp.com,FIREBASE_APP_ID=APP_ID,MAP_PROVIDER=google,GOOGLE_MAPS_BROWSER_KEY=BROWSER_KEY \
+  --set-secrets GEMINI_API_KEY=gemini-api-key:latest,FIREBASE_SERVICE_ACCOUNT=firebase-service-account:latest,SHERLOST_COOKIE_SECRET=sherlost-cookie-secret:latest
 ```
+
+`TEST_MODE` must stay `false` on Cloud Run. Restrict the Maps browser key by HTTP referrer to the service URL. Grant the runtime service account access to Firestore, Cloud Storage, and Secret Manager.
+
+## Live URL
+
+https://YOUR-SERVICE-URL.run.app
