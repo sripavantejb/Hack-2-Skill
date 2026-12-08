@@ -91,7 +91,7 @@ export function ReportIncidentStep({ isLost, active, errors, selected, onSelect,
         <button type="button" className="button button-neutral" onClick={() => setFoundAt(campusInputTime(Date.now()))}>Use current time</button>
       </div>}
     </div>
-    {isLost && <details className="intake-route" open={errors.route || dayStatus ? true : undefined}>
+    {isLost && <details className="intake-route" open>
       <summary>Add route stops <span>Optional</span></summary>
       <p className="hint">Where did you go that day? Type your stops in plain language or pick up to three below.</p>
       {parseItinerary && <div className="itinerary-box">

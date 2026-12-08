@@ -35,7 +35,7 @@ npm run build
 TEST_MODE=true npm start
 ```
 
-Express listens on port **8080** (`PORT`, host `SHERLOST_HOST`, default `0.0.0.0`). `TEST_MODE=true` keeps cases, images, and sessions in memory and does not need Firebase, Gemini, or Secret Manager. `TEST_MODE=false` with `STORE=firestore` (the default) uses Firestore, Cloud Storage, and Firebase Auth.
+Express listens on port **8080** (`PORT`, host `SHERLOST_HOST`, default `0.0.0.0`). `TEST_MODE=true` keeps cases, images, and sessions in memory and does not need Firebase, Gemini, or Secret Manager. `TEST_MODE=false` with `STORE=firestore` (the default) uses Firestore and Cloud Storage. There is no Firebase Authentication.
 
 ## Gemini
 
@@ -70,7 +70,7 @@ npm run build
 npm run test:e2e
 ```
 
-`npm run check` runs typecheck, lint, test, and build. `npm run test:all` also runs coverage and the Playwright suite. Coverage gates are 90% lines for `src/domain` and `src/agents` only. See `docs/TESTING.md`.
+`npm run check` runs typecheck, lint, test, and build. `npm run test:all` also runs coverage and the Playwright suite. Coverage gates are 95% lines for `src/domain` and `src/agents`. See `docs/TESTING.md`.
 
 ## Deploy to Cloud Run
 

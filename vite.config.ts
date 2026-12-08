@@ -8,8 +8,8 @@ export default defineConfig({
     include: ['tests/**/*.test.{ts,tsx}'],
     coverage: {
       thresholds: {
-        'src/domain/**': { lines: 90 },
-        'src/agents/**': { lines: 90 },
+        'src/domain/**': { lines: 95 },
+        'src/agents/**': { lines: 95 },
       },
     },
   },

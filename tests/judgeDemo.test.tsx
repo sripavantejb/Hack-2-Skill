@@ -19,8 +19,8 @@ it('guides a browser judge through the seeded verification and return without pr
   fireEvent.change(screen.getByLabelText(/What text is on the campus inventory label/), { target: { value: 'No label' } });
   fireEvent.click(screen.getByRole('button', { name: 'Verify ownership' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Get pickup code' }));
-  await waitFor(() => expect(screen.getByLabelText('Pickup code').textContent).toMatch(/^[a-f0-9]{64}$/));
-  const code = screen.getByLabelText('Pickup code').textContent ?? '';
+  await waitFor(() => expect(screen.getByRole('status', { name: /Pickup code/ }).textContent).toMatch(/^[a-f0-9]{64}$/));
+  const code = screen.getByRole('status', { name: /Pickup code/ }).textContent ?? '';
   fireEvent.change(screen.getByLabelText('Owner’s pickup code'), { target: { value: code } });
   fireEvent.click(screen.getByRole('button', { name: 'Confirm pickup' }));
   expect(await screen.findByRole('heading', { name: 'Item recovered' })).toBeTruthy();

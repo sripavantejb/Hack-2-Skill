@@ -79,7 +79,15 @@ export function createApp(options: AppOptions): Express {
       if (referer) {
         try { refererOrigin = new URL(referer).origin; } catch { refererOrigin = 'invalid'; }
       }
-      if ((originHeader && originHeader !== options.origin) || (refererOrigin && refererOrigin !== options.origin)) {
+      const forwarded = req.headers['x-forwarded-host'];
+      const rawHost = (Array.isArray(forwarded) ? forwarded.join(',') : forwarded) || req.headers.host || '';
+      const host = rawHost.split(',')[0]?.trim().replace(/:\d+$/, '') ?? '';
+      const hostOf = (value: string): string => {
+        try { return new URL(value).host.replace(/:\d+$/, ''); } catch { return ''; }
+      };
+      const originAllowed = !originHeader || originHeader === options.origin || hostOf(originHeader) === host;
+      const refererAllowed = !refererOrigin || refererOrigin === options.origin || hostOf(refererOrigin) === host;
+      if (!originAllowed || !refererAllowed) {
         res.status(403).json({ message: 'Cross-origin write rejected.' });
         return;
       }

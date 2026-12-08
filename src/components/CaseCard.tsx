@@ -14,7 +14,7 @@ const categoryIcons: Record<Category, typeof Package> = {
 export const CaseCard = memo(function CaseCard({ item }: { item: CaseSummary }): ReactElement {
   const Icon = categoryIcons[item.category];
   return (
-    <Link to={`/cases/${item.id}`} className="case-card" aria-label={`${caseLabel(item.caseNumber)}, ${item.title}, ${item.recovered ? 'recovered' : item.kind}`}>
+    <Link to={`/cases/${item.id}`} className="case-card">
       <div className="flex items-start justify-between gap-3">
         <span className="object-icon"><Icon size={23} aria-hidden="true" /></span>
         <span className={`status status-${item.recovered ? 'recovered' : item.kind}`}><span />{item.recovered ? 'Recovered' : item.kind}</span>

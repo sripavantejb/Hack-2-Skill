@@ -60,12 +60,12 @@ export function CaseDesk(): ReactElement {
       <dl className="stat-grid">
         {stats.map(({ label, value, icon: Icon }) => (
           <div key={label} className="stat">
-            <span className="stat-icon"><Icon size={21} aria-hidden="true" /></span>
-            <div><dt>{label}</dt><dd>{value}</dd></div>
+            <dt><span className="stat-icon"><Icon size={21} aria-hidden="true" /></span>{label}</dt>
+            <dd>{value}</dd>
           </div>
         ))}
       </dl>
-      <div className="workflow-line" aria-label="Recovery workflow">
+      <div className="workflow-line">
         <span><FilePlus2 size={16} aria-hidden="true" />File a report</span>
         <ArrowRight size={16} aria-hidden="true" />
         <span><Crosshair size={16} aria-hidden="true" />Review matches</span>
@@ -75,7 +75,7 @@ export function CaseDesk(): ReactElement {
       <section className="case-section" aria-labelledby="cases-title">
         <div className="section-header">
           <div><h2 id="cases-title">Campus case files</h2><p>Browse lost and found reports from across campus.</p></div>
-          <div className="filter-group" role="group" aria-label="Filter cases">
+          <div className="filter-group">
             {filters.map(({ id, label }) => (
               <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</button>
             ))}

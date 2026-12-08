@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { fileReport, waitForScan } from './support';
+import { fileReport, suspectCard, waitForScan } from './support';
 
 async function expectAccessible(page: Page): Promise<void> {
   const results = await new AxeBuilder({ page }).analyze();
@@ -29,7 +29,7 @@ test('completes a claim with the keyboard and keeps focus visible', async ({ pag
   await waitForScan(finderPage);
   await fileReport(page, 'lost', 'Keyboard satchel z8', '2026-12-08T09:00');
   await waitForScan(page);
-  await page.getByRole('link', { name: 'Verify ownership' }).click();
+  await suspectCard(page, 'Keyboard satchel z8').getByRole('link', { name: 'Verify ownership' }).click();
   const fields = [/sticker/i, /scratch|scuff/i, /inventory label/i];
   const answers = ['zxq-comet-77', 'plinth-mark-42', 'There is no such label'];
   for (const [index, pattern] of fields.entries()) {

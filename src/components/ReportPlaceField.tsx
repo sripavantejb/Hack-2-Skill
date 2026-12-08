@@ -76,7 +76,7 @@ export function ReportPlaceField({ label, selected, route, error, onSelect, acti
     }
   }
   const chosenId = selected?.source === 'landmark' ? landmarks.find(([, point]) => point === selected.point)?.[0] : '';
-  return <section className="intake-place" aria-label="Choose report location">
+  return <section className="intake-place">
     <p className="location-guidance">Use current location when you’re where the item was lost or found.</p>
     <div className="location-actions">
       <button className="button location-gps" type="button" onClick={locate} disabled={locating}>

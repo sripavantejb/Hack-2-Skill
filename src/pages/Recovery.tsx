@@ -105,7 +105,7 @@ export function Recovery(): ReactElement {
             onClick={() => void submit({ action: 'issue', lostId, foundId })}><KeyRound size={16} aria-hidden="true" />{view.code ? 'Issue a fresh code' : 'Get pickup code'}</button>
           {view.code && <>
             <QrCode value={view.code} />
-            <output aria-label="Pickup code">{view.code}</output>
+            <output aria-label={`Pickup code ${view.code}`}>{view.code}</output>
             {view.expiresAt && <small>Expires {campusDate(view.expiresAt)}</small>}
             <button className="button button-neutral" type="button" onClick={() => {
               if (!navigator.clipboard) { setMessage('Select the code above to copy it.'); return; }

@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 
 const png = Buffer.from(
@@ -29,9 +29,15 @@ export async function fileReport(page: Page, kind: 'found' | 'lost', title: stri
   await expect(page.getByRole('heading', { name: title })).toBeVisible();
 }
 
-/** Waits until the case notebook announces that the agent scan finished. */
+/** Returns the suspect row for one matched report title. */
+export function suspectCard(page: Page, title: string): Locator {
+  return page.getByRole('listitem').filter({ has: page.getByRole('link', { name: title, exact: true }) });
+}
+
+/** Waits until the case notebook keeps a finished intake or match step in the timeline. */
 export async function waitForScan(page: Page): Promise<void> {
-  await expect(page.getByRole('status').filter({ hasText: /match scan is complete|Item attributes recorded/ })).toBeVisible();
+  const notebook = page.getByRole('region', { name: /Detective/ });
+  await expect(notebook.getByText(/The match scan is complete|Item attributes recorded/).first()).toBeVisible();
 }
 
 /** Answers the shuffled ownership questions from their visible labels. */

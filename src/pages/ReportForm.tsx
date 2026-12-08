@@ -115,7 +115,7 @@ export function ReportForm({ kind }: { kind: 'lost' | 'found' }): ReactElement {
     </header>
     <div className="intake-layout">
       <aside className="intake-sidebar">
-        <ol className="intake-progress" aria-label="Report progress">
+        <ol className="intake-progress">
           {steps.map(({ label, icon: StepIcon }, index) => <li key={label} aria-current={index === step ? 'step' : undefined}>
             <span className="intake-progress-icon">{index < step ? <Check size={16} /> : <StepIcon size={16} />}</span>
             <span>{label}{index < step && <span className="sr-only"> complete</span>}</span>
@@ -130,10 +130,10 @@ export function ReportForm({ kind }: { kind: 'lost' | 'found' }): ReactElement {
           <span>Step {step + 1} of {steps.length}</span>
           <h2 tabIndex={-1} ref={heading}>{steps[step].prompt}</h2>
         </div>
-        <fieldset hidden={step !== 0} disabled={busy} aria-label="Item details">
+        <fieldset hidden={step !== 0} disabled={busy}>
           <ReportDetailsStep errors={errors} isLost={isLost} />
         </fieldset>
-        <fieldset hidden={step !== 1} disabled={busy} aria-label="Location and time">
+        <fieldset hidden={step !== 1} disabled={busy}>
           <ReportIncidentStep active={step === 1} isLost={isLost} selected={selected} onSelect={(place) => {
             setSelected(place);
             setRoute((stops) => stops.filter((stop) => stop !== place.point));
@@ -141,7 +141,7 @@ export function ReportForm({ kind }: { kind: 'lost' | 'found' }): ReactElement {
             setMessage('');
           }} route={route} onRoute={setRoute} useRange={useRange} onRange={setUseRange} errors={errors} />
         </fieldset>
-        <fieldset hidden={step !== 2} disabled={busy} aria-label="Review your report">
+        <fieldset hidden={step !== 2} disabled={busy}>
           <ReportReviewStep draft={review} selected={selected} onEdit={move} />
         </fieldset>
         {message && <p className="intake-error" role="alert">{message}</p>}

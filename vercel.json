@@ -1,0 +1,11 @@
+{
+  "framework": null,
+  "buildCommand": "npm run build && ./node_modules/esbuild/bin/esbuild scripts/vercel-entry.ts --bundle --platform=node --format=esm --outfile=api/index.js --packages=external",
+  "rewrites": [{ "source": "/(.*)", "destination": "/api" }],
+  "functions": {
+    "api/index.js": {
+      "includeFiles": "dist/**",
+      "maxDuration": 30
+    }
+  }
+}

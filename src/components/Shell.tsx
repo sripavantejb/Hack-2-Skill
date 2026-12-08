@@ -34,7 +34,7 @@ export function Shell(): ReactElement {
         main.current?.focus();
       }}>Skip to content</a>
       <aside className="sidebar">
-        <NavLink to="/" className="brand" aria-label="Sherlost home">
+        <NavLink to="/" className="brand">
           <span className="brand-icon"><Crosshair size={24} aria-hidden="true" /></span>
           <span><strong>Sherlost</strong><small>Lost &amp; Found Detective</small></span>
         </NavLink>

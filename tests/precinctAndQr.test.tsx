@@ -38,7 +38,7 @@ it('renders a pickup QR code and Good Samaritan badge when completing recovery',
   fireEvent.click(screen.getByRole('button', { name: 'Verify ownership' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Get pickup code' }));
   expect(await screen.findByRole('img', { name: 'One-time pickup verification QR code' })).toBeTruthy();
-  const code = screen.getByLabelText('Pickup code').textContent ?? '';
+  const code = screen.getByRole('status', { name: /Pickup code/ }).textContent ?? '';
   fireEvent.change(screen.getByLabelText('Owner’s pickup code'), { target: { value: code } });
   fireEvent.click(screen.getByRole('button', { name: 'Confirm pickup' }));
   expect(await screen.findByText(/Good Samaritan badge awarded/)).toBeTruthy();

@@ -31,9 +31,11 @@ const configSchema = z.object({
 });
 
 const env = configSchema.parse(process.env);
+const onVercel = process.env.VERCEL === '1';
 const testMode = env.TEST_MODE === 'true';
-const useFirestore = !testMode && env.STORE === 'firestore';
-const origin = env.SHERLOST_ORIGIN ?? `http://127.0.0.1:${env.PORT}`;
+const useFirestore = !onVercel && !testMode && env.STORE === 'firestore';
+const vercelHost = process.env.VERCEL_PROJECT_PRODUCTION_URL ?? process.env.VERCEL_URL;
+const origin = env.SHERLOST_ORIGIN ?? (vercelHost ? `https://${vercelHost}` : `http://127.0.0.1:${env.PORT}`);
 if (new URL(origin).origin !== origin) throw new Error('Configure SHERLOST_ORIGIN without a trailing slash or path.');
 
 const models = resolveModels();
@@ -44,7 +46,7 @@ const [geminiApiKey, sessionSecretRaw, adminKey, serviceAccountJson] = await Pro
   loadSecret('FIREBASE_SERVICE_ACCOUNT'),
 ]);
 
-const firebase = useFirestore || !testMode ? initFirebaseAdmin({ serviceAccountJson }) : undefined;
+const firebase = useFirestore ? initFirebaseAdmin({ serviceAccountJson }) : undefined;
 const store = useFirestore && firebase ? createFirestoreStore(firebase.firestore) : createMemoryStore();
 const imageStorage = useFirestore && firebase ? createCloudImageStorage(firebase.storage) : createMemoryImageStorage();
 const initial = await store.load();
@@ -91,21 +93,24 @@ app.use((req, res, next) => {
   res.send(indexHtml);
 });
 
-const server = app.listen(env.PORT, env.SHERLOST_HOST, () => {
-  log('INFO', 'Sherlost server started', {
-    origin,
-    port: env.PORT,
-    store: store.kind,
-    storage: imageStorage.kind,
-    gemini: Boolean(gemini),
-    auth: 'session',
+if (!onVercel) {
+  const server = app.listen(env.PORT, env.SHERLOST_HOST, () => {
+    log('INFO', 'Sherlost server started', {
+      origin,
+      port: env.PORT,
+      store: store.kind,
+      storage: imageStorage.kind,
+      gemini: Boolean(gemini),
+      auth: 'session',
+    });
   });
-});
+  const shutdown = (): void => {
+    server.close(() => {
+      void store.close().finally(() => process.exit(0));
+    });
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
 
-const shutdown = (): void => {
-  server.close(() => {
-    void store.close().finally(() => process.exit(0));
-  });
-};
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+export default app;

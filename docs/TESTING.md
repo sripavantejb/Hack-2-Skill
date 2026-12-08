@@ -5,10 +5,10 @@
 | Layer | Command | What it proves |
 | --- | --- | --- |
 | Domain and agent unit tests | `npm test` | Scoring, geo, time, handover tokens, claim lockout, and agent prompts stay inside their contracts. |
-| API tests | `npm test` (Supertest, same command) | Protected routes, admin claims, private lost reports, and the public client config. |
+| API tests | `npm test` (Supertest, same command) | Session cookies, private lost reports, donate key, and the public client config. |
 | Browser component tests | `npm test` (React Testing Library) | Report forms, maps, and the precinct preview with the in-memory repository. |
-| Coverage gate | `npm run test:coverage` | `src/domain` and `src/agents` stay at or above 90% lines. |
-| End to end | `npm run test:e2e` | A person can sign in, file, match, claim, hand over, and an admin can open the precinct. |
+| Coverage gate | `npm run test:coverage` | `src/domain` and `src/agents` stay at or above 95% lines. |
+| End to end | `npm run test:e2e` | A person files, matches, claims, and hands over with no login. The precinct page is public. |
 
 `npm run test:all` runs typecheck, lint, coverage, the production build, and Playwright.
 

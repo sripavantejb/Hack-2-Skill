@@ -124,7 +124,7 @@ export function createRecoveryWorkflow(
     const unmatched: RecoveryView = { role, status: 'unavailable' };
     const approval = approvals.get(foundId);
     if (approval && approval.lostId !== lostId) return unmatched;
-    if (approval?.complete) return { role, status: 'complete', meeting: approval.meeting, ...(role !== 'claimant' ? { badge: 'Good Samaritan' as const } : {}) };
+    if (approval?.complete && action !== 'confirm') return { role, status: 'complete', meeting: approval.meeting, ...(role !== 'claimant' ? { badge: 'Good Samaritan' as const } : {}) };
     const isOwner = approval?.owner === viewer;
 
     if (action === 'issue') {
