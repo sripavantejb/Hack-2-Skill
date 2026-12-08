@@ -1,11 +1,9 @@
-import { Bell, ClipboardList, Crosshair, FilePlus2, LogIn, LogOut, Map, PackagePlus, Radar, Search, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Bell, ClipboardList, Crosshair, FilePlus2, Map, PackagePlus, Radar, Search, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import type { ReactElement } from 'react';
 import { config } from '../config';
 import { useCases, useRepository } from '../hooks/useCases';
-import { firebaseAuthConfigured, signInWithGoogle, signOutGoogle, subscribeAuthState } from '../services/firebaseClient';
-import type { AuthSessionUser } from '../services/firebaseClient';
 
 const nav = [
   { to: '/', label: 'Case desk', icon: ClipboardList },
@@ -23,8 +21,6 @@ export function Shell(): ReactElement {
   const { pathname } = useLocation();
   const previous = useRef(pathname);
   const main = useRef<HTMLElement>(null);
-  const [user, setUser] = useState<AuthSessionUser | null>(null);
-  useEffect(() => subscribeAuthState(setUser), []);
   useEffect(() => {
     if (previous.current === pathname) return;
     previous.current = pathname;
@@ -57,17 +53,6 @@ export function Shell(): ReactElement {
         <header className="topbar">
           <span><Radar size={17} aria-hidden="true" />Campus Lost &amp; Found</span>
           <div className="flex items-center gap-3">
-            {firebaseAuthConfigured() && (
-              user ? (
-                <button type="button" className="button button-neutral" onClick={() => { void signOutGoogle(); }}>
-                  <LogOut size={16} aria-hidden="true" />Sign out ({user.displayName})
-                </button>
-              ) : (
-                <button type="button" className="button button-primary" onClick={() => { void signInWithGoogle(); }}>
-                  <LogIn size={16} aria-hidden="true" />Sign in with Google
-                </button>
-              )
-            )}
             <NavLink className="alert-link" to="/alerts" aria-label={`Match alerts (${alerts.length})`}>
               <Bell size={18} aria-hidden="true" />{alerts.length > 0 && <i />}
             </NavLink>

@@ -13,9 +13,9 @@ import { createMemoryStore } from './caseStore';
 import { resolveModels } from './config/models';
 import { loadSecret } from './config/secrets';
 import { initFirebaseAdmin } from './firebaseAdmin';
+import { createFakeGemini } from './fakeGemini';
 import { createFirestoreStore } from './firestoreStore';
 import { log } from './logger';
-import { createFirebaseTokenVerifier } from './middleware/auth';
 import { createCloudImageStorage, createMemoryImageStorage } from './storage';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
@@ -37,9 +37,10 @@ const origin = env.SHERLOST_ORIGIN ?? `http://127.0.0.1:${env.PORT}`;
 if (new URL(origin).origin !== origin) throw new Error('Configure SHERLOST_ORIGIN without a trailing slash or path.');
 
 const models = resolveModels();
-const [geminiApiKey, cookieSecretRaw, serviceAccountJson] = await Promise.all([
+const [geminiApiKey, sessionSecretRaw, adminKey, serviceAccountJson] = await Promise.all([
   loadSecret('GEMINI_API_KEY'),
-  loadSecret('SHERLOST_COOKIE_SECRET'),
+  loadSecret('SESSION_SECRET'),
+  loadSecret('ADMIN_KEY'),
   loadSecret('FIREBASE_SERVICE_ACCOUNT'),
 ]);
 
@@ -47,27 +48,29 @@ const firebase = useFirestore || !testMode ? initFirebaseAdmin({ serviceAccountJ
 const store = useFirestore && firebase ? createFirestoreStore(firebase.firestore) : createMemoryStore();
 const imageStorage = useFirestore && firebase ? createCloudImageStorage(firebase.storage) : createMemoryImageStorage();
 const initial = await store.load();
-const gemini = geminiApiKey ? createGemini({
+if (testMode) log('WARNING', 'TEST_MODE is enabled. Cases stay in memory and must not be used in production.');
+
+const liveGemini = process.env.E2E_FAKE_GEMINI === 'true' || !geminiApiKey ? undefined : createGemini({
   apiKey: geminiApiKey,
   model: models.REASONING_MODEL,
   lightModel: models.LIGHT_MODEL,
   embeddingModel: models.EMBEDDING_MODEL,
   embeddingFallbackModel: models.EMBEDDING_FALLBACK_MODEL,
-}) : undefined;
+});
+const gemini = process.env.E2E_FAKE_GEMINI === 'true' ? createFakeGemini() : liveGemini;
 
 const service = createCaseService(gemini, Date.now, { store, imageStorage, initial });
-const cookieSecret = cookieSecretRaw ? Buffer.from(cookieSecretRaw, 'utf8') : randomBytes(32);
+const cookieSecret = sessionSecretRaw ? Buffer.from(sessionSecretRaw, 'utf8') : randomBytes(32);
 
 const app = createApp({
   service,
   origin,
   cookieSecret,
-  verifyToken: firebase ? createFirebaseTokenVerifier(firebase.auth) : undefined,
-  testMode,
+  ...(adminKey ? { adminKey } : {}),
   storeKind: store.kind,
   storageKind: imageStorage.kind,
   geminiEnabled: Boolean(gemini),
-  search: gemini ? (query) => runWebSearch(gemini, query) : undefined,
+  search: liveGemini ? (query) => runWebSearch(liveGemini, query) : undefined,
   parseItinerary: (notes) => parseItinerary(notes, gemini),
   mapTileOrigin: env.SHERLOST_MAP_TILE_ORIGIN,
   mapSearchOrigin: env.SHERLOST_MAP_SEARCH_ORIGIN,
@@ -78,7 +81,11 @@ const indexHtml = (await readFile(join('dist', 'index.html'), 'utf8'))
   .replace('</head>', '<meta name="sherlost-server" content="1" /></head>');
 
 app.use('/assets', express.static(join('dist', 'assets'), { maxAge: '365d', immutable: true }));
-app.get('*', (_req, res) => {
+app.use((req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    next();
+    return;
+  }
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
   res.send(indexHtml);
@@ -91,7 +98,7 @@ const server = app.listen(env.PORT, env.SHERLOST_HOST, () => {
     store: store.kind,
     storage: imageStorage.kind,
     gemini: Boolean(gemini),
-    auth: testMode ? 'test-mode' : 'firebase',
+    auth: 'session',
   });
 });
 

@@ -4,26 +4,18 @@ import type { PrivateEvidence } from '../domain/recovery';
 import { caseSummarySchema, itineraryStopSchema } from '../domain/schemas';
 import type { CaseSummary, FoundReportInput, LostReportInput } from '../domain/types';
 import { precinctSchema, snapshotSchema } from './caseSnapshot';
-import { getCurrentIdToken } from './firebaseClient';
 import { encodeEvidence } from './imageEvidence';
 import type { Repository, RepositorySnapshot } from './repository';
 import { ReportSubmissionError } from './reportSubmissionError';
 
 const endpoint = '/api/cases';
 
-async function authHeaders(extra?: HeadersInit): Promise<Headers> {
-  const headers = new Headers(extra);
-  const token = await getCurrentIdToken();
-  if (token) headers.set('Authorization', `Bearer ${token}`);
-  return headers;
-}
-
 async function caseFetch(options: RequestInit, timeout: number, path = endpoint): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
-    const headers = await authHeaders(options.headers);
-    return await fetch(path, { ...options, headers, signal: controller.signal });
+    const headers = new Headers(options.headers);
+    return await fetch(path, { ...options, headers, credentials: 'same-origin', signal: controller.signal });
   } finally {
     clearTimeout(timer);
   }
@@ -93,7 +85,6 @@ function connect(initial: RepositorySnapshot & { webSearchEnabled?: boolean }): 
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...draft, photo, privateEvidence }),
     }, 15_000);
     if (!response.ok) {
-      if (response.status === 401) throw new ReportSubmissionError('Sign in with Google before filing a report.');
       if (response.status === 413) throw new ReportSubmissionError('The report photo is too large.');
       if (response.status === 422) {
         const body: unknown = await response.json();
@@ -151,18 +142,13 @@ function connect(initial: RepositorySnapshot & { webSearchEnabled?: boolean }): 
       const body = z.object({ stops: z.array(itineraryStopSchema) }).parse(await response.json());
       return body.stops;
     },
-    fetchPrecinct: async (testAdmin) => {
+    fetchPrecinct: async () => {
       const response = await caseFetch({
-        headers: {
-          Accept: 'application/json',
-          ...(testAdmin ? { 'x-test-admin': 'true' } : {}),
-        },
+        headers: { Accept: 'application/json' },
         cache: 'no-store',
       }, 10_000, '/api/precinct');
       if (!response.ok) {
-        throw new ReportSubmissionError(response.status === 403 || response.status === 401
-          ? 'Admin privileges (`admin` custom claim) are required to access Precinct operations.'
-          : 'Precinct data is unavailable.');
+        throw new ReportSubmissionError('Precinct data is unavailable.');
       }
       return precinctSchema.parse(await response.json());
     },

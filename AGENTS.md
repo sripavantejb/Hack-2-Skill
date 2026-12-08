@@ -8,8 +8,8 @@ Campus lost-and-found. Express serves the Vite client and the API. Gemini agents
 - Client: React 18, Vite, Tailwind in `src/components`, `src/pages`, and `src/main.tsx`
 - Server: Express 5 (`src/server/app.ts`, `src/server/start.ts`), port **8080**
 - Shared validation: Zod in `src/domain`
-- Production (`TEST_MODE=false`, `STORE=firestore`): Firestore, Cloud Storage, Firebase Auth ID tokens, Secret Manager for `GEMINI_API_KEY`, `FIREBASE_SERVICE_ACCOUNT`, and `SHERLOST_COOKIE_SECRET`
-- `TEST_MODE=true`: in-memory cases, in-memory images, signed test sessions, no cloud credentials
+- Production (`TEST_MODE=false`, `STORE=firestore`): Firestore, Cloud Storage, anonymous HMAC session cookies, Secret Manager for `GEMINI_API_KEY`, `SESSION_SECRET`, and `ADMIN_KEY`
+- `TEST_MODE=true`: in-memory cases, in-memory images, no cloud credentials. There is no login.
 - Gemini models: `src/server/config/models.ts`
 - Maps: `GET /api/client-config` supplies the browser key and provider; otherwise OpenStreetMap
 - Tests: Vitest and React Testing Library. `npm run test:coverage` requires 90% lines in `src/domain` and `src/agents`
@@ -25,7 +25,6 @@ src/components/    React UI
 src/pages/         routes: desk, report-lost, report-found, cases, recover, map, search, alerts, precinct
 src/hooks/
 tests/             Vitest
-scripts/setAdminClaim.ts
 .github/workflows/verify.yml
 ```
 

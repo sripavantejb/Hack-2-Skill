@@ -4,17 +4,17 @@ Sherlost matches campus lost and found reports, checks ownership with hidden clu
 
 ## Problem alignment
 
-| Problem-statement clause | File | Test |
-| --- | --- | --- |
-| Images | `src/agents/intakeAgent.ts`, `src/agents/redactorAgent.ts`, `src/services/imageRedaction.ts` | `tests/agentWorkflow.test.ts` |
-| Descriptions | `src/agents/intakeAgent.ts`, `src/domain/scoring.ts` | `tests/domain.test.ts`, `tests/agentWorkflow.test.ts` |
-| Timestamps | `src/domain/time.ts`, `src/domain/scoring.ts` | `tests/domain.test.ts`, `tests/reportForms.test.tsx` |
-| Locations | `src/domain/campus.ts`, `src/domain/geo.ts`, `src/domain/scoring.ts` | `tests/locationFlow.test.tsx`, `tests/domain.test.ts` |
-| Autonomous matching | `src/agents/matcherAgent.ts`, `src/agents/coordinator.ts`, `src/domain/scoring.ts` | `tests/agentWorkflow.test.ts`, `tests/newFeatures.test.ts` |
-| Ownership verification | `src/agents/interrogatorAgent.ts`, `src/services/recoveryWorkflow.ts` | `tests/recovery.test.ts`, `tests/newFeatures.test.ts` |
-| Notifications | `src/agents/notifierAgent.ts` | `tests/agentWorkflow.test.ts`, `tests/repository.test.ts` |
-| Recovery | `src/domain/handoverToken.ts`, `src/services/recoveryWorkflow.ts`, `src/components/QrCode.tsx` | `tests/recovery.test.ts`, `tests/precinctAndQr.test.tsx` |
-| Multi-agent workflow | `src/agents/coordinator.ts` | `tests/agentWorkflow.test.ts` |
+| Problem-statement clause | File | Test | End-to-end |
+| --- | --- | --- | --- |
+| Images | `src/agents/intakeAgent.ts`, `src/agents/redactorAgent.ts`, `src/services/imageRedaction.ts` | `tests/agentWorkflow.test.ts` | `e2e/report-found.spec.ts` |
+| Descriptions | `src/agents/intakeAgent.ts`, `src/domain/scoring.ts` | `tests/domain.test.ts`, `tests/agentWorkflow.test.ts` | `e2e/report-lost.spec.ts` |
+| Timestamps | `src/domain/time.ts`, `src/domain/scoring.ts` | `tests/domain.test.ts`, `tests/reportForms.test.tsx` | `e2e/matching.spec.ts` |
+| Locations | `src/domain/campus.ts`, `src/domain/geo.ts`, `src/domain/scoring.ts` | `tests/locationFlow.test.tsx`, `tests/domain.test.ts` | `e2e/report-lost.spec.ts`, `e2e/handover.spec.ts` |
+| Autonomous matching | `src/agents/matcherAgent.ts`, `src/agents/coordinator.ts`, `src/domain/scoring.ts` | `tests/agentWorkflow.test.ts`, `tests/newFeatures.test.ts` | `e2e/matching.spec.ts` |
+| Ownership verification | `src/agents/interrogatorAgent.ts`, `src/services/recoveryWorkflow.ts` | `tests/recovery.test.ts`, `tests/newFeatures.test.ts` | `e2e/real-claim.spec.ts`, `e2e/fake-claim.spec.ts` |
+| Notifications | `src/agents/notifierAgent.ts` | `tests/agentWorkflow.test.ts`, `tests/repository.test.ts` | `e2e/real-claim.spec.ts` |
+| Recovery | `src/domain/handoverToken.ts`, `src/services/recoveryWorkflow.ts`, `src/components/QrCode.tsx` | `tests/recovery.test.ts`, `tests/precinctAndQr.test.tsx` | `e2e/handover.spec.ts` |
+| Multi-agent workflow | `src/agents/coordinator.ts` | `tests/agentWorkflow.test.ts` | `e2e/full-journey.spec.ts` |
 
 ## Run
 
@@ -52,9 +52,11 @@ Model ids are resolved in `src/server/config/models.ts`:
 
 Match weights in `src/domain/scoring.ts` are visual 0.35, description 0.25, location 0.20, time 0.20. The minimum score is 0.60.
 
-## Auth, maps, and handover
+## Sessions, maps, and handover
 
-Production API routes require a Firebase ID token. Admin precinct (`/precinct`) also requires the custom claim `admin` (`scripts/setAdminClaim.ts`). `GET /api/client-config` is public and returns only the Firebase web config (`apiKey`, `authDomain`, `projectId`, `appId`), the Maps browser key, and `provider` (`google` or `osm`). The client fetches that at startup, so the Docker image does not need those values as build args. Set `FIREBASE_WEB_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`, `FIREBASE_APP_ID`, `MAP_PROVIDER`, and `GOOGLE_MAPS_BROWSER_KEY` on the server. OpenStreetMap is used when the provider is not `google` or the browser key is absent.
+There is no login. The first request gets an anonymous session cookie: 32 random bytes, HMAC-SHA256 signed with `SESSION_SECRET`, httpOnly, SameSite=Lax, and a 30-day expiry. That session id owns the reports, claims, alerts, and handover codes it creates. Another session receives 404 for those private records. State-changing requests must come from the app origin. The precinct page is a public read-only dashboard. Marking an item donated requires the `x-admin-key` header, checked against `ADMIN_KEY`.
+
+`GET /api/client-config` returns only the Maps browser key and `provider` (`google` or `osm`). The client fetches that at startup. Set `MAP_PROVIDER` and `GOOGLE_MAPS_BROWSER_KEY` on the server. OpenStreetMap is used when the provider is not `google` or the browser key is absent. See `docs/SECURITY.md`.
 
 Ownership checks ask two clue questions and one shuffled decoy. Two failures lock the claimant for 30 minutes. After a pass, the owner receives a 32-byte code and a QR code. The server stores only the SHA-256 digest. The code expires after **48 hours** and can be redeemed once. The finder confirms pickup at the nearest staffed campus desk and receives a Good Samaritan badge. Notifications are in-app on `/alerts`.
 
@@ -65,9 +67,10 @@ npm run typecheck
 npm run lint
 npm run test:coverage
 npm run build
+npm run test:e2e
 ```
 
-`npm run check` runs typecheck, lint, test, and build. Coverage gates are 90% lines for `src/domain` and `src/agents` only.
+`npm run check` runs typecheck, lint, test, and build. `npm run test:all` also runs coverage and the Playwright suite. Coverage gates are 90% lines for `src/domain` and `src/agents` only. See `docs/TESTING.md`.
 
 ## Deploy to Cloud Run
 
@@ -78,8 +81,8 @@ gcloud run deploy sherlost \
   --source . \
   --region REGION \
   --port 8080 \
-  --set-env-vars STORE=firestore,TEST_MODE=false,SHERLOST_ORIGIN=https://YOUR-SERVICE-URL.run.app,FIREBASE_PROJECT_ID=PROJECT,FIREBASE_STORAGE_BUCKET=BUCKET,FIREBASE_WEB_API_KEY=WEB_KEY,FIREBASE_AUTH_DOMAIN=PROJECT.firebaseapp.com,FIREBASE_APP_ID=APP_ID,MAP_PROVIDER=google,GOOGLE_MAPS_BROWSER_KEY=BROWSER_KEY \
-  --set-secrets GEMINI_API_KEY=gemini-api-key:latest,FIREBASE_SERVICE_ACCOUNT=firebase-service-account:latest,SHERLOST_COOKIE_SECRET=sherlost-cookie-secret:latest
+  --set-env-vars STORE=firestore,TEST_MODE=false,SHERLOST_ORIGIN=https://YOUR-SERVICE-URL.run.app,FIREBASE_PROJECT_ID=PROJECT,FIREBASE_STORAGE_BUCKET=BUCKET,MAP_PROVIDER=osm \
+  --set-secrets GEMINI_API_KEY=gemini-api-key:latest,SESSION_SECRET=session-secret:latest,ADMIN_KEY=admin-key:latest
 ```
 
 `TEST_MODE` must stay `false` on Cloud Run. Restrict the Maps browser key by HTTP referrer to the service URL. Grant the runtime service account access to Firestore, Cloud Storage, and Secret Manager.

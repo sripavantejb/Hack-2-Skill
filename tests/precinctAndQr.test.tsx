@@ -23,9 +23,6 @@ it('maps natural-language lost itinerary notes and unlocks the Precinct Admin co
   await waitFor(() => expect(screen.getByText(/Central Library \(10\) → Student Cafeteria/)).toBeTruthy());
 
   fireEvent.click(screen.getByRole('link', { name: 'Precinct admin' }));
-  expect((await screen.findByRole('alert')).textContent).toContain('Admin privileges');
-
-  fireEvent.click(screen.getByRole('button', { name: 'Demo admin preview' }));
   expect(await screen.findByRole('heading', { name: 'Weekly insight' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: /Unclaimed after 30 days/ })).toBeTruthy();
   expect(screen.getByRole('heading', { name: /Suspicious claims/ })).toBeTruthy();

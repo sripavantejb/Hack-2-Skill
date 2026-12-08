@@ -18,7 +18,7 @@ export function Alerts(): ReactElement {
     <div className="detail-page">
       <Link className="back-link" to="/"><ArrowLeft size={17} aria-hidden="true" />Case desk</Link>
       <header className="detail-head"><h1>Match alerts</h1><p>Live updates on possible matches, verified claims, and ready pickups.</p></header>
-      <ul className="alert-list">
+      <ul className="alert-list" role="status" aria-live="polite">
         {alerts.map((alert) => {
           const item = reports.get(alert.caseId);
           if (!item) return null;

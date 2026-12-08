@@ -3,14 +3,14 @@ import compression from 'compression';
 import cors from 'cors';
 import express from 'express';
 import type { Express, RequestHandler } from 'express';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import helmet from 'helmet';
 import type { ItineraryStop } from '../domain/types';
 import type { WebSearchResult } from '../domain/webSearch';
 import type { CaseService } from './caseService';
 import { readPublicClientConfig } from './config/clientConfig';
-import { createAuthMiddleware } from './middleware/auth';
-import type { VerifyTokenFn } from './middleware/auth';
+import { createAuthMiddleware, secretEquals } from './middleware/auth';
+import type { RequestWithUser } from './middleware/auth';
 import { errorHandler } from './middleware/errorHandler';
 import { createCasesRouter } from './routes/cases';
 import { createItineraryRouter } from './routes/itinerary';
@@ -22,8 +22,7 @@ export interface AppOptions {
   readonly service: CaseService;
   readonly origin: string;
   readonly cookieSecret?: Buffer;
-  readonly verifyToken?: VerifyTokenFn;
-  readonly testMode?: boolean;
+  readonly adminKey?: string;
   readonly storeKind?: 'memory' | 'firestore';
   readonly storageKind?: 'memory' | 'gcs';
   readonly geminiEnabled?: boolean;
@@ -49,15 +48,14 @@ export function createApp(options: AppOptions): Express {
         baseUri: ["'none'"],
         frameAncestors: ["'none'"],
         formAction: ["'self'"],
-        scriptSrc: ["'self'", 'https://maps.googleapis.com', 'https://maps.gstatic.com', 'https://apis.google.com'],
+        scriptSrc: ["'self'", 'https://maps.googleapis.com', 'https://maps.gstatic.com'],
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com'],
         imgSrc: ["'self'", 'data:', 'blob:', tileOrigin, 'https://storage.googleapis.com',
           'https://*.googleapis.com', 'https://*.gstatic.com', 'https://*.google.com', 'https://*.googleusercontent.com'],
-        connectSrc: ["'self'", searchOrigin, 'https://*.googleapis.com', 'https://*.gstatic.com',
-          'https://*.google.com', 'https://identitytoolkit.googleapis.com', 'https://securetoken.googleapis.com'],
+        connectSrc: ["'self'", searchOrigin, 'https://*.googleapis.com', 'https://*.gstatic.com', 'https://*.google.com'],
         workerSrc: ['blob:'],
-        frameSrc: ["'self'", 'https://*.google.com', 'https://*.firebaseapp.com'],
+        frameSrc: ["'self'", 'https://*.google.com'],
       },
     },
     crossOriginResourcePolicy: { policy: 'same-origin' },
@@ -74,9 +72,17 @@ export function createApp(options: AppOptions): Express {
   });
   app.use('/api', (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (req.method === 'POST' && req.headers.origin && req.headers.origin !== options.origin) {
-      res.status(403).json({ message: 'Cross-origin write rejected.' });
-      return;
+    if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH' || req.method === 'DELETE') {
+      const originHeader = req.headers.origin;
+      const referer = Array.isArray(req.headers.referer) ? req.headers.referer[0] : req.headers.referer;
+      let refererOrigin = '';
+      if (referer) {
+        try { refererOrigin = new URL(referer).origin; } catch { refererOrigin = 'invalid'; }
+      }
+      if ((originHeader && originHeader !== options.origin) || (refererOrigin && refererOrigin !== options.origin)) {
+        res.status(403).json({ message: 'Cross-origin write rejected.' });
+        return;
+      }
     }
     next();
   });
@@ -89,26 +95,36 @@ export function createApp(options: AppOptions): Express {
     standardHeaders: true,
     legacyHeaders: false,
     message: { message: 'Too many requests. Try again shortly.' },
+    keyGenerator: (req) => {
+      const session = (req as RequestWithUser).user?.uid ?? 'none';
+      return `${ipKeyGenerator(req.ip ?? '127.0.0.1')}:${session}`;
+    },
   });
 
-  const { attachUser, requireAuth, requireAdmin } = createAuthMiddleware({
-    verifyToken: options.verifyToken,
+  const { attachUser, requireAuth } = createAuthMiddleware({
     cookieSecret: options.cookieSecret ?? randomBytes(32),
-    testMode: Boolean(options.testMode),
-    origin: options.origin,
+    secureCookie: process.env.NODE_ENV === 'production',
   });
+  const requireAdminKey: RequestHandler = (req, res, next) => {
+    const header = req.headers['x-admin-key'];
+    const provided = Array.isArray(header) ? header[0] : header;
+    if (!options.adminKey || !provided || !secretEquals(provided, options.adminKey)) {
+      res.status(403).json({ message: 'Admin key required.' });
+      return;
+    }
+    next();
+  };
 
   app.get('/api/client-config', (_req, res) => {
     res.json(readPublicClientConfig());
   });
-
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
       store: options.storeKind ?? 'memory',
       storage: options.storageKind ?? 'memory',
       gemini: options.geminiEnabled ?? false,
-      auth: options.testMode ? 'test-mode' : 'firebase',
+      auth: 'session',
     });
   });
 
@@ -136,8 +152,7 @@ export function createApp(options: AppOptions): Express {
   }));
   app.use('/api', createPrecinctRouter({
     service: options.service,
-    requireAuth,
-    requireAdmin,
+    requireAdminKey,
   }));
 
   app.use('/api', (_req, res) => {

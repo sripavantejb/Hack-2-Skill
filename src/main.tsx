@@ -26,7 +26,7 @@ async function loadPublicConfig(): Promise<void> {
     const parsed = publicClientConfigSchema.safeParse(await response.json());
     if (parsed.success) applyPublicClientConfig(parsed.data);
   } catch {
-    // A static or offline demo keeps OpenStreetMap and stays signed out.
+    // A static or offline demo keeps OpenStreetMap.
   }
 }
 

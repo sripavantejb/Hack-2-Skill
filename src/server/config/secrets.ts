@@ -4,7 +4,8 @@ import { log } from '../logger';
 const SECRET_NAMES = new Map<string, string>([
   ['GEMINI_API_KEY', 'gemini-api-key'],
   ['FIREBASE_SERVICE_ACCOUNT', 'firebase-service-account'],
-  ['SHERLOST_COOKIE_SECRET', 'sherlost-cookie-secret'],
+  ['SESSION_SECRET', 'session-secret'],
+  ['ADMIN_KEY', 'admin-key'],
 ]);
 
 let client: SecretManagerServiceClient | undefined;

@@ -1,10 +1,10 @@
 // @vitest-environment node
-import request from 'supertest';
 import { expect, it } from 'vitest';
 import { campusLocations } from '../src/config';
 import { recoveryView } from '../src/domain/recovery';
 import { createApp } from '../src/server/app';
 import { createCaseService } from '../src/server/caseService';
+import { sessionClients } from './session';
 
 const origin = 'https://sherlost.test';
 const correct = ['Blue star sticker', 'Small white scratch', 'None'];
@@ -17,14 +17,9 @@ const base = {
 async function setup() {
   let time = Date.UTC(2026, 11, 8, 10);
   const service = createCaseService(undefined, () => time);
-  const app = createApp({
-    service, origin, skipRateLimit: true,
-    verifyToken: async (token) => ({ uid: token, admin: false }),
-  });
-  const post = (token: string, path: string, body: object, site = origin) =>
-    request(app).post(`/api/${path}`).set('Authorization', `Bearer ${token}`).set('Origin', site).send(body);
-  const snapshot = (token: string) =>
-    request(app).get('/api/cases').set('Authorization', `Bearer ${token}`);
+  const app = createApp({ service, origin, skipRateLimit: true });
+  const { post, get } = sessionClients(app, origin);
+  const snapshot = (name: string) => get(name);
 
   const lost = (await post('owner', 'cases', {
     kind: 'lost', input: { ...base, lossWindow: { start: time - 180_000, end: time - 120_000 } },
@@ -42,7 +37,7 @@ async function setup() {
 
 it('takes two participants from a match to a completed pickup while keeping evidence private', async () => {
   const { post, snapshot, pair, service, time } = await setup();
-  expect((await post('outsider', 'recovery', { ...pair, action: 'status' })).status).toBe(422);
+  expect((await post('outsider', 'recovery', { ...pair, action: 'status' })).status).toBe(404);
   expect((await post('owner', 'recovery', { ...pair, action: 'status' }, 'https://outside.test')).status).toBe(403);
   const challenge = recoveryView.parse((await post('owner', 'recovery', { ...pair, action: 'status' })).body);
   expect(challenge.questions).toHaveLength(3);
@@ -66,7 +61,9 @@ it('takes two participants from a match to a completed pickup while keeping evid
     post('finder', 'recovery', { ...pair, action: 'confirm', code }),
     post('finder', 'recovery', { ...pair, action: 'confirm', code }),
   ]);
-  for (const result of returns) expect(recoveryView.parse(result.body).status).toBe('complete');
+  const outcomes = returns.map((result) => result.status === 422 ? 'used' : recoveryView.parse(result.body).status);
+  expect(outcomes).toContain('complete');
+  expect(outcomes.every((status) => status === 'complete' || status === 'used')).toBe(true);
   const publicAfter = (await snapshot('outsider')).text;
   expect(publicAfter).toContain('"recovered":true');
   expect(publicAfter).not.toContain(code ?? 'never-issued');

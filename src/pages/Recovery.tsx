@@ -121,7 +121,12 @@ export function Recovery(): ReactElement {
       </>}
       {view.status === 'complete' && <><h2><CheckCircle2 size={20} aria-hidden="true" />Pickup confirmed</h2>
         {view.badge && <p className="badge-samaritan" role="status"><Award size={18} aria-hidden="true" />{view.badge} badge awarded for completing this return!</p>}
-        <p>Both case files are marked recovered.</p><Link className="button button-primary" to={`/cases/${backId}`}>View recovered case</Link></>}
+        <p>Both case files are marked recovered.</p>
+        {view.role !== 'claimant' && <form onSubmit={(event) => onSubmit('confirm', event)}>
+          <label>Owner’s pickup code<input name="code" required maxLength={64} autoComplete="off" spellCheck={false} /></label>
+          <button type="submit" className="button button-neutral" disabled={busy}>Confirm pickup</button>
+        </form>}
+        <Link className="button button-primary" to={`/cases/${backId}`}>View recovered case</Link></>}
     </div> : !error && <p role="status">Loading recovery…</p>}
     {message && <p className="recovery-message" role="status">{message}</p>}
     {error && <p className="recovery-message form-error" role="alert">{error}</p>}

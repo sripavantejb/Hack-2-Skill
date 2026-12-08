@@ -35,8 +35,8 @@ export async function buildPrecinctData(input: {
   }));
   const topZone = hotspots.reduce((a, b) => (b.count > a.count ? b : a), hotspots[0] ?? { name: 'Central Library', count: 0 });
   const topCategory = [...catCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'Electronics';
-  const suspiciousClaims = input.auditLogs.filter((entry) => entry.suspicious).slice(-30).reverse().map((entry) => ({
-    id: entry.id, actorTag: `user-${entry.actorId.slice(0, 6)}`, lostId: entry.lostId, foundId: entry.foundId,
+  const suspiciousClaims = input.auditLogs.filter((entry) => entry.suspicious || entry.outcome === 'failed' || entry.outcome === 'locked').slice(-30).reverse().map((entry, index) => ({
+    id: entry.id, actorTag: `audit-${index + 1}`, lostId: entry.lostId, foundId: entry.foundId,
     action: entry.action, outcome: entry.outcome, at: entry.at,
   }));
   const insightCache = input.cachedInsight && input.cachedInsight.count === input.records.size

@@ -8,6 +8,7 @@ import { createApp } from '../src/server/app';
 import { createCaseService } from '../src/server/caseService';
 import { snapshotSchema } from '../src/services/caseSnapshot';
 import { createGemini } from '../src/services/gemini';
+import { sessionClients } from './session';
 
 const now = Date.UTC(2026, 11, 8, 10);
 const origin = 'https://sherlost.test';
@@ -55,27 +56,25 @@ it('publishes only a derivative and grants match reasons and alerts to participa
     },
   });
   const service = createCaseService(gemini, () => now);
-  const app = createApp({
-    service, origin, skipRateLimit: true,
-    verifyToken: async (token) => ({ uid: token, admin: false }),
-  });
+  const app = createApp({ service, origin, skipRateLimit: true });
+  const { post, get } = sessionClients(app, origin);
 
-  const offsite = await request(app).post('/api/cases').set('Authorization', 'Bearer owner').set('Origin', 'https://offsite.test').send({});
+  const offsite = await post('owner', 'cases', {}, 'https://offsite.test');
   expect(offsite.status).toBe(403);
 
   const lostBody = { kind: 'lost', input: { ...details, lossWindow: { start: now - 180_000, end: now - 120_000 } }, photo };
   const foundBody = { kind: 'found', input: { ...details, foundAt: now - 60_000 }, photo };
-  const first = await request(app).post('/api/cases').set('Authorization', 'Bearer owner').set('Origin', origin).send(lostBody);
+  const first = await post('owner', 'cases', lostBody);
   expect(first.status).toBe(202);
   const lost = caseSummarySchema.parse(first.body);
   await service.idle();
 
-  const second = await request(app).post('/api/cases').set('Authorization', 'Bearer finder').set('Origin', origin).send(foundBody);
+  const second = await post('finder', 'cases', foundBody);
   const found = caseSummarySchema.parse(second.body);
   expect(found.phase).toBe('processing');
   await service.idle();
 
-  const getView = async (token: string) => snapshotSchema.parse((await request(app).get('/api/cases').set('Authorization', `Bearer ${token}`)).body);
+  const getView = async (name: string) => snapshotSchema.parse((await get(name)).body);
   const [finderView, ownerView, publicView] = await Promise.all([getView('finder'), getView('owner'), getView('outsider')]);
   const evidence = publicView.cases.find(({ id }) => id === found.id)?.evidence;
   expect(evidence?.alt).toMatch(/Redacted evidence/);

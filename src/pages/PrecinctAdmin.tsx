@@ -4,32 +4,31 @@ import type { ReactElement } from 'react';
 import { campusDate, caseLabel } from '../components/caseFormat';
 import { MapView } from '../components/MapView';
 import { useRepository } from '../hooks/useCases';
-import { firebaseAuthConfigured } from '../services/firebaseClient';
 import type { PrecinctData } from '../services/repository';
 import { ReportSubmissionError } from '../services/reportSubmissionError';
 
-/** Displays the admin-restricted precinct console verified via Firebase custom claim. */
+/** Displays the public precinct dashboard. Donation actions stay behind the server admin key. */
 export function PrecinctAdmin(): ReactElement {
   const { fetchPrecinct } = useRepository();
   const [data, setData] = useState<PrecinctData>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  async function loadPrecinct(testAdmin = false): Promise<void> {
+  async function loadPrecinct(): Promise<void> {
     if (!fetchPrecinct) return;
     setBusy(true);
     setError('');
     try {
-      setData(await fetchPrecinct(testAdmin));
+      setData(await fetchPrecinct());
     } catch (failure) {
-      setError(failure instanceof ReportSubmissionError ? failure.message : 'Admin privileges are required.');
+      setError(failure instanceof ReportSubmissionError ? failure.message : 'Precinct data is unavailable.');
     } finally {
       setBusy(false);
     }
   }
 
   useEffect(() => {
-    void loadPrecinct(false);
+    void loadPrecinct();
   }, []);
 
   return (
@@ -37,25 +36,16 @@ export function PrecinctAdmin(): ReactElement {
       <header className="detail-head">
         <span className="object-icon"><ShieldAlert size={24} aria-hidden="true" /></span>
         <h1>Precinct admin</h1>
-        <p>Restricted operations console verified via Firebase Admin custom claims.</p>
+        <p>Campus operations for hotspots, unclaimed items, and claim audits.</p>
       </header>
       {!data ? (
         <section className="recovery-card precinct-auth" aria-busy={busy}>
-          <h2><LockKeyhole size={19} aria-hidden="true" />Admin access required</h2>
-          <p>
-            {firebaseAuthConfigured()
-              ? 'Sign in with a Google account holding the server-assigned `admin` custom claim.'
-              : 'This route requires server-verified admin privileges (grant via scripts/setAdminClaim.ts).'}
-          </p>
+          <h2><LockKeyhole size={19} aria-hidden="true" />Precinct data</h2>
+          <p>The precinct summary is loading from this campus server.</p>
           <div className="hero-buttons">
-            <button type="button" className="button button-primary" disabled={busy} onClick={() => { void loadPrecinct(false); }}>
-              {busy ? 'Checking access…' : 'Verify admin access'}
+            <button type="button" className="button button-primary" disabled={busy} onClick={() => { void loadPrecinct(); }}>
+              {busy ? 'Loading…' : 'Refresh precinct'}
             </button>
-            {!firebaseAuthConfigured() && (
-              <button type="button" className="button button-neutral" disabled={busy} onClick={() => { void loadPrecinct(true); }}>
-                Demo admin preview
-              </button>
-            )}
           </div>
           {error && <p className="field-error" role="alert">{error}</p>}
         </section>

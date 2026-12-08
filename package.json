@@ -13,9 +13,11 @@
     "typecheck": "tsc -p tsconfig.tests.json",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage --maxWorkers=2",
+    "test:e2e": "playwright test",
+    "test:all": "npm run typecheck && npm run lint && npm run test:coverage && npm run build && npm run test:e2e",
     "start": "node --import tsx src/server/start.ts",
     "check": "npm run typecheck && npm run lint && npm test && npm run build",
-    "lint": "eslint src tests vite.config.ts --max-warnings 0"
+    "lint": "eslint src tests e2e playwright.config.ts vite.config.ts --max-warnings 0"
   },
   "dependencies": {
     "@google-cloud/secret-manager": "^8.1.0",
@@ -24,7 +26,6 @@
     "cors": "^2.8.6",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.5",
-    "firebase": "^13.4.0",
     "firebase-admin": "^14.5.1",
     "helmet": "^8.3.0",
     "leaflet": "1.9.4",
@@ -38,7 +39,9 @@
     "zod": "3.25.76"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "9.39.5",
+    "@playwright/test": "^1.65.2",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/react": "^16.3.0",
     "@types/compression": "^1.8.1",

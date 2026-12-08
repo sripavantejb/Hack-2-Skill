@@ -1,24 +1,23 @@
 # Sherlost
 
-Campus lost-and-found. Express on port 8080, Firestore and Firebase Auth in production, in-memory when TEST_MODE=true.
+Campus lost-and-found. Express on port 8080, Firestore in production, in-memory when TEST_MODE=true. No user login: anonymous HMAC session cookies.
 
 ## Key files
 
 - src/server/start.ts: Boots Express, chooses Firestore or memory, and loads secrets.
 - src/server/app.ts: Security headers, rate limits, routes, and GET /api/client-config.
 - src/server/config/models.ts: Reasoning, light, and embedding Gemini model ids.
-- src/server/config/clientConfig.ts: Public Firebase web config and Maps browser key only.
+- src/server/config/clientConfig.ts: Public Maps browser key only.
 - src/server/config/secrets.ts: Env vars, then Secret Manager in production.
 - src/server/caseService.ts: Submits reports through the Gemini coordinator or the local fallback.
 - src/server/firestoreStore.ts: Firestore persistence for cases, clues, and handover records.
 - src/server/storage.ts: Private original PNGs and signed redacted URLs in Cloud Storage.
-- src/server/firebaseAdmin.ts: Firebase Admin app, Auth, Firestore, and Storage.
-- src/server/middleware/auth.ts: Verifies Firebase ID tokens and the admin custom claim.
+- src/server/firebaseAdmin.ts: Firebase Admin app, Firestore, and Storage.
+- src/server/middleware/auth.ts: Anonymous HMAC session cookie. No Firebase Authentication.
 - src/services/gemini.ts: generateContent, embeddings, and the light versus reasoning tier.
 - src/services/recoveryWorkflow.ts: Clue check, 48-hour single-use code, and pickup confirmation.
 - src/services/imageRedaction.ts: PNG checks and clue-box blur.
 - src/services/publicRuntime.ts: Applies the fetched public config before render.
-- src/services/firebaseClient.ts: Google sign-in using the runtime Firebase web config.
 - src/domain/scoring.ts: Match weights, 0.60 threshold, and embedding cosine similarity.
 - src/domain/handoverToken.ts: 32-byte code, SHA-256 digest, 48-hour TTL, single redeem.
 - src/domain/claimPolicy.ts: Two attempts, 30-minute lockout, suspicious-claim rule.

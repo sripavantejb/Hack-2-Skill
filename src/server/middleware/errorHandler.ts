@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
-import { ReportSubmissionError } from '../../services/reportSubmissionError';
+import { ReportSubmissionError, ResourceNotFoundError } from '../../services/reportSubmissionError';
 import { log } from '../logger';
 
 /** Central error handler returning safe JSON error payloads without leaking stack traces. */
@@ -15,6 +15,10 @@ export function errorHandler(err: unknown, req: Request, res: Response, next: Ne
   }
   if (typeof err === 'object' && err !== null && 'type' in err && err.type === 'entity.too.large') {
     res.status(413).json({ message: 'The uploaded payload exceeds the allowed size limit.' });
+    return;
+  }
+  if (err instanceof ResourceNotFoundError) {
+    res.status(404).json({ message: 'Not found.' });
     return;
   }
   if (err instanceof ReportSubmissionError) {

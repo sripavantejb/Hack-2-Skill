@@ -126,8 +126,7 @@ export function createMemoryRepository(options: Options = {}): Repository {
       return outcome;
     },
     parseItinerary: (notes) => parseItinerary(notes),
-    fetchPrecinct: async (testAdmin = false) => {
-      if (!testAdmin) throw new ReportSubmissionError('Admin privileges (`admin` custom claim) are required.');
+    fetchPrecinct: async () => {
       const at = now();
       const zoneCounts = new Map<string, number>();
       const donationQueue = [...records.values()]
@@ -139,8 +138,8 @@ export function createMemoryRepository(options: Options = {}): Repository {
       }
       const hotspots = Object.values(CAMPUS_LOCATIONS).map((loc) => ({ name: loc.name, count: zoneCounts.get(loc.name) ?? 0, lat: loc.lat, lng: loc.lng }));
       const top = hotspots.reduce((a, b) => (b.count > a.count ? b : a), hotspots[0] ?? { name: 'Central Library', count: 0 });
-      const suspiciousClaims = auditLogs.filter((entry) => entry.suspicious).map((entry) => ({
-        id: entry.id, actorTag: `user-${entry.actorId.slice(0, 6)}`, lostId: entry.lostId, foundId: entry.foundId,
+      const suspiciousClaims = auditLogs.filter((entry) => entry.suspicious).map((entry, index) => ({
+        id: entry.id, actorTag: `audit-${index + 1}`, lostId: entry.lostId, foundId: entry.foundId,
         action: entry.action, outcome: entry.outcome, at: entry.at,
       }));
       const insight = await generatePrecinctInsight({

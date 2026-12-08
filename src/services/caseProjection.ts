@@ -27,8 +27,14 @@ export function projectSnapshot(
   for (const entries of Object.values(visibleMatches)) entries.sort((a, b) => b.score - a.score);
   const notices = notifications.filter((notice) => notice.recipientId === viewer);
   return {
-    cases: [...cases.values()].filter((item) => item.phase === undefined || item.phase === 'complete'
-      || records.get(item.id)?.reporterId === viewer).reverse(),
+    cases: [...cases.values()].filter((item) => {
+      const report = records.get(item.id);
+      const owns = report?.reporterId === viewer;
+      const matchedFinder = report?.kind === 'lost' && matches.some((match) =>
+        match.lostId === item.id && records.get(match.foundId)?.reporterId === viewer);
+      if (report?.kind === 'lost' && !owns && !matchedFinder) return false;
+      return item.phase === undefined || item.phase === 'complete' || owns;
+    }).reverse(),
     matches: visibleMatches,
     events: events.filter((event) => records.get(event.caseId)?.reporterId === viewer).reverse(),
     alerts: notices.map(({ id, caseId, type, message, createdAt }) => ({ id, caseId, type, message, createdAt })).reverse(),

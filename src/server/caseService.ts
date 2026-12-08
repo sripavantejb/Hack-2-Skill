@@ -30,6 +30,21 @@ import type { ImageStorage } from './storage';
 import { createMemoryImageStorage } from './storage';
 
 const photo = z.string().min(1).max(Math.ceil(MAX_EVIDENCE_BYTES / 3) * 4).regex(/^[A-Za-z0-9+/]+={0,2}$/).optional();
+
+function stripClientIdentity(body: unknown): unknown {
+  if (typeof body !== 'object' || body === null) return body;
+  const record = { ...(body as Record<string, unknown>) };
+  delete record.reporterId;
+  delete record.uid;
+  delete record.ownerId;
+  if (typeof record.input === 'object' && record.input !== null) {
+    const input = { ...(record.input as Record<string, unknown>) };
+    delete input.reporterId;
+    delete input.uid;
+    record.input = input;
+  }
+  return record;
+}
 export const submissionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('lost'), input: lostReportInputSchema, photo }).strict(),
   z.object({ kind: z.literal('found'), input: foundReportInputSchema, photo, privateEvidence: privateEvidenceSchema.optional() }).strict(),
@@ -45,6 +60,7 @@ export interface CaseService {
   idle(): Promise<void>;
   recover(viewer: string, action: unknown): Promise<RecoveryView>;
   precinct(): Promise<PrecinctData>;
+  markDonated(id: string): boolean;
 }
 
 /** Coordinates report intake, Cloud Storage evidence persistence, matching, and recovery state. */
@@ -115,7 +131,7 @@ export function createCaseService(
   );
 
   function submit(viewer: string, body: unknown): CaseSummary {
-    const parsed = submissionSchema.safeParse(body);
+    const parsed = submissionSchema.safeParse(stripClientIdentity(body));
     if (!parsed.success) throw new ReportSubmissionError('Check the report fields and photo format.');
     if (queued >= QUEUE_LIMIT) throw new ReportSubmissionError('The intake queue is busy. Please try again shortly.');
     if (records.size >= REPORT_LIMIT) throw new ReportSubmissionError('This precinct has reached its report limit.');
@@ -214,6 +230,16 @@ export function createCaseService(
       const result = await buildPrecinctData({ records, summaries, auditLogs, now: now(), gemini, cachedInsight: insightCache });
       insightCache = result.insightCache;
       return result.data;
+    },
+    markDonated: (id: string) => {
+      const report = records.get(id);
+      const summary = summaries.get(id);
+      if (!report || report.kind !== 'found' || !summary || summary.recovered) return false;
+      if (now() - report.createdAt < 30 * 24 * 60 * 60 * 1000) return false;
+      const next = { ...summary, recovered: true };
+      summaries.set(id, next);
+      void store.saveSummary(next);
+      return true;
     },
     idle: () => queue,
   };

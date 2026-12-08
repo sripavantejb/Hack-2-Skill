@@ -1,7 +1,5 @@
 import { applicationDefault, cert, getApps, initializeApp } from 'firebase-admin/app';
 import type { App } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
-import type { Auth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import type { Firestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
@@ -9,7 +7,6 @@ import type { Storage } from 'firebase-admin/storage';
 
 export interface FirebaseServices {
   readonly app: App;
-  readonly auth: Auth;
   readonly firestore: Firestore;
   readonly storage: Storage;
 }
@@ -24,7 +21,6 @@ export function initFirebaseAdmin(options: {
   if (existing) {
     return {
       app: existing,
-      auth: getAuth(existing),
       firestore: getFirestore(existing),
       storage: getStorage(existing),
     };
@@ -42,7 +38,6 @@ export function initFirebaseAdmin(options: {
   });
   return {
     app,
-    auth: getAuth(app),
     firestore: getFirestore(app),
     storage: getStorage(app),
   };

@@ -20,20 +20,20 @@ export function App({ repository }: { repository: Repository }): ReactElement {
   const lazyFallback = <p role="status" className="empty-text">Loading view…</p>;
   return (
     <RepositoryContext.Provider value={repository}>
-      <Routes>
-        <Route element={<Shell />}>
-          <Route index element={<CaseDesk />} />
-          <Route path="report-lost" element={<ReportLost />} />
-          <Route path="report-found" element={<ReportFound />} />
-          <Route path="cases/:id" element={<CaseFile />} />
-          <Route path="recover/:lostId/:foundId" element={<Suspense fallback={lazyFallback}><Recovery /></Suspense>} />
-          <Route path="map" element={<Suspense fallback={lazyFallback}><PrecinctMap /></Suspense>} />
-          <Route path="precinct" element={<Suspense fallback={lazyFallback}><PrecinctAdmin /></Suspense>} />
-          <Route path="search" element={<Suspense fallback={lazyFallback}><WebSearch /></Suspense>} />
-          <Route path="alerts" element={<Suspense fallback={lazyFallback}><Alerts /></Suspense>} />
-          <Route path="*" element={<MissingCase />} />
-        </Route>
-      </Routes>
+        <Routes>
+          <Route element={<Shell />}>
+            <Route index element={<CaseDesk />} />
+            <Route path="report-lost" element={<ReportLost />} />
+            <Route path="report-found" element={<ReportFound />} />
+            <Route path="cases/:id" element={<CaseFile />} />
+            <Route path="recover/:lostId/:foundId" element={<Suspense fallback={lazyFallback}><Recovery /></Suspense>} />
+            <Route path="map" element={<Suspense fallback={lazyFallback}><PrecinctMap /></Suspense>} />
+            <Route path="precinct" element={<Suspense fallback={lazyFallback}><PrecinctAdmin /></Suspense>} />
+            <Route path="search" element={<Suspense fallback={lazyFallback}><WebSearch /></Suspense>} />
+            <Route path="alerts" element={<Suspense fallback={lazyFallback}><Alerts /></Suspense>} />
+            <Route path="*" element={<MissingCase />} />
+          </Route>
+        </Routes>
     </RepositoryContext.Provider>
   );
 }

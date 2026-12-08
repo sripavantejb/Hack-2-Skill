@@ -12,6 +12,7 @@ import { createCaseService } from '../src/server/caseService';
 import type { CaseStore, PersistedState } from '../src/server/caseStore';
 import { precinctSchema } from '../src/services/caseSnapshot';
 import { createGemini } from '../src/services/gemini';
+import { sessionClients } from './session';
 
 const now = Date.UTC(2026, 11, 8, 10);
 const REASONING_MODEL = 'gemini-3.7-flash';
@@ -83,27 +84,27 @@ describe('connected agents, precinct admin claim, itinerary, and Firestore contr
     const service = createCaseService(gemini, () => now);
     const app = createApp({
       service, origin, skipRateLimit: true, storeKind: 'firestore', storageKind: 'gcs', geminiEnabled: true,
-      verifyToken: async (token) => ({ uid: token, admin: token === 'admin-token' }),
     });
+    const { post } = sessionClients(app, origin);
 
     const health = await request(app).get('/api/health');
-    expect(health.body).toEqual({ ok: true, store: 'firestore', storage: 'gcs', gemini: true, auth: 'firebase' });
+    expect(health.body).toEqual({ ok: true, store: 'firestore', storage: 'gcs', gemini: true, auth: 'session' });
 
     const base = {
       title: 'Black wireless headphones', category: 'Electronics',
       description: 'Matte black wireless headphones with padded earcups.', location: CAMPUS_LOCATIONS.library,
     };
-    const lost = (await request(app).post('/api/cases').set('Authorization', 'Bearer owner').set('Origin', origin).send({
+    const lost = (await post('owner', 'cases', {
       kind: 'lost', input: { ...base, lossWindow: { start: now - 120_000, end: now - 60_000 } }, photo: png,
     })).body as { id: string };
     await service.idle();
-    const found = (await request(app).post('/api/cases').set('Authorization', 'Bearer finder').set('Origin', origin).send({
+    const found = (await post('finder', 'cases', {
       kind: 'found', input: { ...base, foundAt: now - 30_000 }, photo: png,
     })).body as { id: string };
     await service.idle();
 
     const pair = { lostId: lost.id, foundId: found.id };
-    const statusRes = await request(app).post('/api/recovery').set('Authorization', 'Bearer owner').set('Origin', origin).send({ ...pair, action: 'status' });
+    const statusRes = await post('owner', 'recovery', { ...pair, action: 'status' });
     const status = recoveryView.parse(statusRes.body);
     expect(status.status).toBe('questions');
     expect(status.questions).toHaveLength(3);
@@ -115,15 +116,12 @@ describe('connected agents, precinct admin claim, itinerary, and Firestore contr
       return 'there is no charm';
     }) as [string, string, string];
 
-    const verified = recoveryView.parse((await request(app).post('/api/recovery').set('Authorization', 'Bearer owner').set('Origin', origin)
-      .send({ ...pair, action: 'verify', answers })).body);
+    const verified = recoveryView.parse((await post('owner', 'recovery', { ...pair, action: 'verify', answers })).body);
     expect(verified.status).toBe('verified');
     expect(verified.meeting?.name).toBe('Central Library Front Desk');
 
-    const issued = recoveryView.parse((await request(app).post('/api/recovery').set('Authorization', 'Bearer owner').set('Origin', origin)
-      .send({ ...pair, action: 'issue' })).body);
-    const completed = recoveryView.parse((await request(app).post('/api/recovery').set('Authorization', 'Bearer finder').set('Origin', origin)
-      .send({ ...pair, action: 'confirm', code: issued.code })).body);
+    const issued = recoveryView.parse((await post('owner', 'recovery', { ...pair, action: 'issue' })).body);
+    const completed = recoveryView.parse((await post('finder', 'recovery', { ...pair, action: 'confirm', code: issued.code })).body);
     expect(completed.status).toBe('complete');
     expect(completed.badge).toBe('Good Samaritan');
   });
@@ -164,15 +162,19 @@ describe('connected agents, precinct admin claim, itinerary, and Firestore contr
 
     const freshService = createCaseService(gemini, () => now, { store: spyStore, initial: savedState });
     const app = createApp({
-      service: freshService, origin, skipRateLimit: true,
-      verifyToken: async (token) => ({ uid: token, admin: token === 'admin-token' }),
+      service: freshService, origin, skipRateLimit: true, adminKey: 'precinct-admin-key',
     });
-    expect((await request(app).get('/api/precinct')).status).toBe(401);
-    expect((await request(app).get('/api/precinct').set('Authorization', 'Bearer normal-user')).status).toBe(403);
-    const adminResp = await request(app).get('/api/precinct').set('Authorization', 'Bearer admin-token');
-    expect(adminResp.status).toBe(200);
-    const adminData = precinctSchema.parse(adminResp.body);
+    const view = await request(app).get('/api/precinct');
+    expect(view.status).toBe(200);
+    expect(JSON.stringify(view.body)).not.toMatch(/user-|actorId|zxq|sticker|scratch/);
+    const adminData = precinctSchema.parse(view.body);
     expect(adminData.donationQueue.length).toBe(6);
     expect(adminData.insight).toContain('Central Library');
+    const itemId = adminData.donationQueue[0]?.id ?? '';
+    const denied = await request(app).post('/api/precinct/donate').set('Origin', origin).send({ id: itemId });
+    expect(denied.status).toBe(403);
+    const allowed = await request(app).post('/api/precinct/donate').set('Origin', origin)
+      .set('x-admin-key', 'precinct-admin-key').send({ id: itemId });
+    expect(allowed.status).toBe(200);
   });
 });

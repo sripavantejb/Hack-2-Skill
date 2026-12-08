@@ -3,7 +3,6 @@ import { useRef, useState } from 'react';
 import type { FormEvent, ReactElement } from 'react';
 import { googleSearchUrl, webSearchInput, webSearchResult } from '../domain/webSearch';
 import type { WebSearchResult } from '../domain/webSearch';
-import { getCurrentIdToken } from '../services/firebaseClient';
 import { useRepository } from '../hooks/useCases';
 
 /** Searches public information separately from private case evidence. */
@@ -33,13 +32,10 @@ export function WebSearch(): ReactElement {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 26_000);
     try {
-      const token = await getCurrentIdToken();
       const response = await fetch('/api/web-search', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(parsed.data),
         signal: controller.signal,
       });

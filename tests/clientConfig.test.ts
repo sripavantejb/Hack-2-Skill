@@ -7,8 +7,7 @@ import { readPublicClientConfig } from '../src/server/config/clientConfig';
 import { createCaseService } from '../src/server/caseService';
 
 const keys = [
-  'GEMINI_API_KEY', 'FIREBASE_SERVICE_ACCOUNT', 'SHERLOST_COOKIE_SECRET',
-  'FIREBASE_WEB_API_KEY', 'FIREBASE_AUTH_DOMAIN', 'FIREBASE_PROJECT_ID', 'FIREBASE_APP_ID',
+  'GEMINI_API_KEY', 'FIREBASE_SERVICE_ACCOUNT', 'SESSION_SECRET', 'ADMIN_KEY',
   'MAP_PROVIDER', 'GOOGLE_MAPS_BROWSER_KEY',
 ] as const;
 const saved = new Map(keys.map((key) => [key, process.env[key]]));
@@ -21,35 +20,25 @@ afterEach(() => {
   }
 });
 
-it('returns only public Firebase and Maps settings and never server secrets', async () => {
+it('returns only the public Maps settings and never server secrets', async () => {
   process.env.GEMINI_API_KEY = 'gemini-secret-value';
   process.env.FIREBASE_SERVICE_ACCOUNT = '{"private_key":"secret-private-key","client_email":"admin@iam"}';
-  process.env.SHERLOST_COOKIE_SECRET = 'cookie-secret-value';
-  process.env.FIREBASE_WEB_API_KEY = 'publicWebApiKeyValue123456';
-  process.env.FIREBASE_AUTH_DOMAIN = 'sherlost.firebaseapp.com';
-  process.env.FIREBASE_PROJECT_ID = 'sherlost-public';
-  process.env.FIREBASE_APP_ID = '1:1234567890:web:abcdef';
+  process.env.SESSION_SECRET = 'session-secret-value';
+  process.env.ADMIN_KEY = 'admin-key-value';
   process.env.MAP_PROVIDER = 'google';
   process.env.GOOGLE_MAPS_BROWSER_KEY = 'mapsBrowserKeyValue12345678';
 
   const app = createApp({
     service: createCaseService(undefined, () => Date.UTC(2026, 11, 8, 10)),
     origin: 'https://sherlost.test',
-    testMode: true,
     skipRateLimit: true,
   });
   const response = await request(app).get('/api/client-config');
   expect(response.status).toBe(200);
   const body = publicClientConfigSchema.parse(response.body);
   const serialized = JSON.stringify(body);
-  expect(serialized).not.toMatch(/gemini-secret-value|secret-private-key|cookie-secret-value|private_key|client_email/);
-  expect(body.firebase).toEqual({
-    apiKey: 'publicWebApiKeyValue123456',
-    authDomain: 'sherlost.firebaseapp.com',
-    projectId: 'sherlost-public',
-    appId: '1:1234567890:web:abcdef',
-  });
+  expect(serialized).not.toMatch(/gemini-secret-value|secret-private-key|session-secret-value|admin-key-value|private_key|client_email|apiKey|authDomain/);
   expect(body.maps).toEqual({ provider: 'google', browserKey: 'mapsBrowserKeyValue12345678' });
-  expect(Object.keys(body).sort()).toEqual(['firebase', 'maps']);
-  expect(Object.keys(readPublicClientConfig()).sort()).toEqual(['firebase', 'maps']);
+  expect(Object.keys(body)).toEqual(['maps']);
+  expect(Object.keys(readPublicClientConfig())).toEqual(['maps']);
 });

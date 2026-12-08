@@ -11,7 +11,7 @@ import { auditEntrySchema } from '../domain/schemas';
 import type { AuditEntry, CaseEvent, CaseSummary, Match, Notification, Report } from '../domain/types';
 import type { CaseStore, StoredApproval } from '../server/caseStore';
 import type { Gemini } from './gemini';
-import { ReportSubmissionError } from './reportSubmissionError';
+import { ReportSubmissionError, ResourceNotFoundError } from './reportSubmissionError';
 
 type Store = {
   records: ReadonlyMap<string, Report>;
@@ -116,7 +116,7 @@ export function createRecoveryWorkflow(
     const finder = found?.reporterId === viewer && lost?.reporterId !== viewer;
     if (!lost || !found || (!demo && !claimant && !finder)
       || !store.matches.some((match) => match.lostId === lostId && match.foundId === foundId)) {
-      throw new ReportSubmissionError('This recovery is unavailable to your session.');
+      throw new ResourceNotFoundError();
     }
     const role = demo ? 'demo' : claimant ? 'claimant' : 'finder';
     const claimKey = `${viewer}:${foundId}`;
@@ -143,7 +143,7 @@ export function createRecoveryWorkflow(
     if (action === 'confirm') {
       if (!approval || !approval.token || (!demo && !finder)) return unmatched;
       const hashed = await digest(request.data.code);
-      if (approval.complete) return { role, status: 'complete', meeting: approval.meeting, badge: 'Good Samaritan' };
+      if (approval.complete) throw new ReportSubmissionError('This pickup code was already used.');
       const recent = invalidCodes.get(claimKey) ?? { failedAttempts: 0 };
       if (!canAttemptClaim(recent, now())) throw new ReportSubmissionError('Pickup confirmation is temporarily locked.');
       const consumed = redeemHandoverToken(approval.token, hashed, now());
